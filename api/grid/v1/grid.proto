@@ -1,0 +1,199 @@
+syntax = "proto3";
+
+package grid.v1;
+
+option go_package = "grid.local/grid/gen/grid/v1;gridv1";
+
+// FetchInput is a dedicated, lease-scoped data stream.
+service GridService {
+  rpc Submit(SubmitRequest) returns (SubmitResponse);
+  rpc Inspect(InspectRequest) returns (InspectResponse);
+  rpc Cancel(CancelRequest) returns (CancelResponse);
+  rpc RegisterWorker(RegisterWorkerRequest) returns (RegisterWorkerResponse);
+  rpc UnregisterWorker(UnregisterWorkerRequest) returns (UnregisterWorkerResponse);
+  rpc ReportTelemetry(ReportTelemetryRequest) returns (ReportTelemetryResponse);
+  rpc WorkerStream(stream WorkerStreamRequest) returns (stream WorkerStreamResponse);
+  rpc Claim(ClaimRequest) returns (ClaimResponse);
+  rpc Report(ReportRequest) returns (ReportResponse);
+  rpc FetchInput(FetchInputRequest) returns (stream FetchInputResponse);
+}
+
+message FetchInputRequest {
+  string task_id = 1;
+  string lease_id = 2;
+  string attempt_id = 3;
+  uint32 fencing_token = 4;
+}
+message FetchInputResponse {
+  bytes data = 1;
+}
+
+// Each input is a distinct immutable object in the configured bucket.
+message SubmitRequest {
+  repeated string input_keys = 1;
+  int32 priority = 2;
+  int32 max_attempts = 3;
+  int32 retry_seconds = 4;
+  string idempotency_key = 5;
+}
+message SubmitResponse {
+  string job_id = 1;
+}
+message InspectRequest {
+  string job_id = 1;
+}
+message InspectResponse {
+  string state = 1;
+  int32 partitions = 2;
+  int32 completed = 3;
+  int64 lines = 4;
+}
+
+message CancelRequest {
+  string job_id = 1;
+}
+message CancelResponse {}
+message RegisterWorkerRequest {
+  string worker_id = 1;
+  uint32 cpu_slots = 2;
+  uint32 memory_mib = 3;
+  // Absent keeps compatibility with existing line-processing clients.
+  optional bool dataset_execution = 4;
+}
+message RegisterWorkerResponse {
+  string session_id = 1;
+  string cluster_id = 2;
+  uint32 heartbeat_interval_seconds = 3;
+}
+message UnregisterWorkerRequest {
+  string worker_id = 1;
+  string session_id = 2;
+}
+message UnregisterWorkerResponse {}
+
+message ReportTelemetryRequest {
+  string worker_id = 1;
+  string session_id = 2;
+  HardwareProfile profile = 3;
+}
+message ReportTelemetryResponse {}
+
+message Heartbeat {}
+message WorkerStreamRequest {
+  string worker_id = 1;
+  string session_id = 2;
+  uint64 sequence = 3;
+  oneof payload {
+    Heartbeat heartbeat = 4;
+    HardwareProfile telemetry = 5;
+  }
+}
+message WorkerStreamResponse {
+  uint64 sequence = 1;
+}
+
+// Absent metrics could not be measured. Zero is a measured value.
+message HardwareProfile {
+  optional string cpu_model = 1;
+  string cpu_architecture = 2;
+  optional uint32 physical_cores = 3;
+  optional uint32 logical_cores = 4;
+  optional double cpu_utilization_percent = 5;
+  optional uint64 ram_total_bytes = 6;
+  optional uint64 ram_available_bytes = 7;
+  optional uint64 storage_available_bytes = 8;
+  string operating_system = 9;
+  optional uint32 battery_percent = 10;
+  optional bool charging = 11;
+  GpuInventory gpus = 12;
+  ContributionLimits limits = 13;
+  optional uint64 sha256_v1_bytes_per_second = 14;
+  PowerParticipation power_participation = 15;
+}
+enum PowerParticipation {
+  POWER_PARTICIPATION_UNSPECIFIED = 0;
+  POWER_PARTICIPATION_READY = 1;
+  POWER_PARTICIPATION_DRAINING = 2;
+  POWER_PARTICIPATION_RESTRICTED = 3;
+  POWER_PARTICIPATION_PAUSED = 4;
+}
+message GpuInventory {
+  repeated Gpu devices = 1;
+}
+message Gpu {
+  optional string model = 1;
+  optional string vendor_id = 2;
+  optional string device_id = 3;
+}
+message ContributionLimits {
+  uint32 cpu_slots = 1;
+  uint32 memory_mib = 2;
+  uint32 concurrent_tasks = 3;
+}
+message ClaimRequest {
+  string worker_id = 1;
+  uint32 cpu_slots = 2;
+  uint32 memory_mib = 3;
+  // A new registration fences older sessions for this worker ID.
+  string session_id = 4;
+  bool predefined_operations = 5;
+  uint32 checkpoint_version = 6;
+  bool supports_fencing = 7;
+}
+message ClaimResponse {
+  // Missing assignment means there is no eligible work.
+  Assignment assignment = 1;
+}
+message Assignment {
+  string task_id = 1;
+  string lease_id = 2;
+  string input_key = 3;
+  string adapter = 4;
+  uint32 lease_seconds = 5;
+  string attempt_id = 6;
+  bytes operation_config = 7;
+  BatchPlan batch_plan = 8;
+  bool retry_available = 9;
+  // Strictly increasing within a task, independent of the lease secret.
+  uint32 fencing_token = 10;
+}
+message BatchPlan {
+  uint32 version = 1;
+  repeated int64 ends = 2;
+  int64 header_bytes = 3;
+  uint32 completed_batches = 4;
+}
+message BatchResult {
+  uint32 version = 1;
+  uint32 ordinal = 2;
+  bytes output = 3;
+}
+message ReportRequest {
+  string task_id = 1;
+  string lease_id = 2;
+  string attempt_id = 10;
+  uint32 fencing_token = 11;
+  oneof outcome {
+    int64 lines = 3;
+    Failure failure = 4;
+    bool started = 5;
+    int64 checkpoint_lines = 6;
+    bytes structured_result = 7;
+    bytes checkpoint_result = 8;
+    BatchResult batch = 9;
+  }
+}
+message Failure {
+  bool retryable = 1;
+  FailureClass classification = 2;
+}
+enum FailureClass {
+  FAILURE_CLASS_UNSPECIFIED = 0;
+  FAILURE_CLASS_TIMEOUT = 1;
+  FAILURE_CLASS_RUNTIME = 2;
+  FAILURE_CLASS_TRANSFER = 3;
+  FAILURE_CLASS_INVALID_INPUT = 4;
+  FAILURE_CLASS_RESOURCE_LIMIT = 5;
+  FAILURE_CLASS_POWER_POLICY = 6;
+}
+message ReportResponse {}

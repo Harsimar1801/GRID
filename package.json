@@ -1,0 +1,21 @@
+{
+  "name": "grid",
+  "private": true,
+  "workspaces": ["apps/web", "apps/desktop"],
+  "scripts": {
+    "dev": "npm run dev -w apps/web",
+    "test:web": "npm test -w apps/web",
+    "build": "npm run build -w apps/web",
+    "lint": "buf lint && npm run lint -w apps/web && npm run lint -w apps/desktop",
+    "generate": "buf generate",
+    "desktop": "cd apps/desktop && tauri",
+    "verify:desktop": "node apps/desktop/verify-package.mjs",
+    "release:desktop": "npm run desktop -- build && npm run verify:desktop",
+    "build:desktop": "npm run build -w apps/desktop",
+    "test:desktop": "npm test -w apps/desktop"
+  },
+  "devDependencies": {
+    "@bufbuild/buf": "1.76.0",
+    "@tauri-apps/cli": "^2.9.0"
+  }
+}

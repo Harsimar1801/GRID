@@ -1,0 +1,47 @@
+name: grid
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: grid
+      POSTGRES_USER: grid
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env}
+    ports: ["127.0.0.1:55432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "grid", "-d", "grid"]
+      # Allow recovery of a persisted data directory on slow local disks.
+      start_period: 4m
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7.4.7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+    ports: ["127.0.0.1:56379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  objects:
+    image: chrislusf/seaweedfs:3.97
+    environment:
+      AWS_ACCESS_KEY_ID: ${GRID_OBJECT_ACCESS:?missing access key}
+      AWS_SECRET_ACCESS_KEY: ${GRID_OBJECT_SECRET:?missing secret}
+    entrypoint: ["/bin/sh","-ec"]
+    command:
+      - |
+        umask 077
+        printf '{"identities":[{"name":"grid","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List"]}]}' "$$AWS_ACCESS_KEY_ID" "$$AWS_SECRET_ACCESS_KEY" > /tmp/s3.json
+        exec weed server -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -volume.max=4 -s3 -s3.config=/tmp/s3.json
+    ports: ["127.0.0.1:59000:8333"]
+    volumes: ["objects:/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z 127.0.0.1 8333"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+volumes:
+  pgdata:
+  objects:

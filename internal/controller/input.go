@@ -1,0 +1,153 @@
+package controller
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"os"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	pb "grid.local/grid/gen/grid/v1"
+	"grid.local/grid/internal/ingest"
+	"grid.local/grid/internal/partition"
+	"grid.local/grid/internal/workload/dataset"
+)
+
+func (s *Server) FetchInput(r *pb.FetchInputRequest, stream grpc.ServerStreamingServer[pb.FetchInputResponse]) error {
+	if !validID(r.TaskId) || !validID(r.LeaseId) || !validID(r.AttemptId) || r.FencingToken == 0 || r.FencingToken > 10 {
+		return status.Error(codes.InvalidArgument, "invalid attempt proof")
+	}
+	ctx, cancel := context.WithTimeout(stream.Context(), time.Hour)
+	defer cancel()
+	input, err := s.Jobs.ActiveInput(ctx, r.TaskId, r.LeaseId, r.AttemptId, r.FencingToken)
+	if err != nil {
+		return failure(err)
+	}
+	if s.Datasets == nil {
+		return status.Error(codes.Unavailable, "configure controller object storage")
+	}
+	unavailable := status.Error(codes.Unavailable, "input unavailable")
+	start := time.Now()
+	total := 0
+	writer := inputWriter(func(data []byte) (int, error) {
+		written := 0
+		for len(data) > 0 {
+			n := min(len(data), 64<<10)
+			if total+n > dataset.MaxBytes {
+				return written, status.Error(codes.ResourceExhausted, "input exceeds partition limit")
+			}
+			if _, err := s.Jobs.ActiveInput(ctx, r.TaskId, r.LeaseId, r.AttemptId, r.FencingToken); err != nil {
+				return written, failure(err)
+			}
+			if err := sendInputChunk(ctx, s.Draining, stream, data[:n], 15*time.Second); err != nil {
+				return written, err
+			}
+			total += n
+			written += n
+			data = data[n:]
+		}
+		return written, nil
+	})
+	if input.DatasetID != "" {
+		var part partition.Part
+		source, ok := s.Datasets.Objects.(partition.RangeSource)
+		if !ok || json.Unmarshal(input.Manifest, &part) != nil || part.ID != input.Key {
+			return unavailable
+		}
+		if s.staging.Add(1) > 8 {
+			s.staging.Add(-1)
+			return status.Error(codes.Unavailable, "input staging capacity reached")
+		}
+		defer s.staging.Add(-1)
+		err = verifiedInput(ctx, source, input.DatasetID, part, writer)
+	} else {
+		if _, err = (dataset.Lines{}).Plan([]string{input.Key}); err != nil {
+			return status.Error(codes.InvalidArgument, "invalid input")
+		}
+		var src io.ReadCloser
+		src, err = s.Datasets.Objects.Open(ctx, input.Key)
+		if err != nil {
+			return unavailable
+		}
+		defer src.Close()
+		_, err = io.CopyBuffer(writer, src, make([]byte, 64<<10))
+	}
+	if err != nil {
+		if _, ok := status.FromError(err); ok {
+			return err
+		}
+		return unavailable
+	}
+	if err := s.Jobs.RecordTransfer(ctx, r.TaskId, r.LeaseId, total, time.Since(start).Seconds()); err != nil {
+		slog.Debug("scheduler transfer sample unavailable", "task_id", r.TaskId)
+	}
+	return nil
+}
+
+// The object server can return the wrong range or corrupt bytes. A hash
+// failure after sending them to the worker would be too late for privacy.
+func verifiedInput(ctx context.Context, src partition.RangeSource, id string, part partition.Part, dst io.Writer) (err error) {
+	if part.Size <= 0 || part.Size > dataset.MaxBytes {
+		return ingest.ErrIntegrity
+	}
+	if part.Size <= 1<<20 {
+		var buf bytes.Buffer
+		if err = part.Stream(ctx, src, id, &buf); err != nil {
+			return err
+		}
+		_, err = buf.WriteTo(dst)
+		return err
+	}
+	f, err := os.CreateTemp("", "grid-verified-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		closeErr := f.Close()
+		removeErr := os.Remove(f.Name())
+		if closeErr != nil || removeErr != nil {
+			slog.Warn("input staging cleanup failed")
+			if err == nil {
+				err = ingest.ErrIntegrity
+			}
+		}
+	}()
+	if err = part.Stream(ctx, src, id, f); err != nil {
+		return err
+	}
+	_, err = io.CopyN(dst, io.NewSectionReader(f, 0, part.Size), part.Size)
+	return err
+}
+
+// A server-side context deadline alone cannot interrupt gRPC flow control.
+// Returning from the handler releases a blocked Send. Retain no reference
+// to the caller's reusable copy buffer while the transport is unwinding.
+func sendInputChunk(ctx context.Context, draining <-chan struct{}, stream grpc.ServerStreamingServer[pb.FetchInputResponse], data []byte, timeout time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return status.FromContextError(err).Err()
+	}
+	msg := &pb.FetchInputResponse{Data: bytes.Clone(data)}
+	sent := make(chan error, 1)
+	go func() { sent <- stream.Send(msg) }()
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	select {
+	case err := <-sent:
+		return err
+	case <-ctx.Done():
+		return status.FromContextError(ctx.Err()).Err()
+	case <-draining:
+		return status.Error(codes.Unavailable, "controller draining")
+	case <-timer.C:
+		return status.Error(codes.DeadlineExceeded, "input stream stalled")
+	}
+}
+
+type inputWriter func([]byte) (int, error)
+
+func (w inputWriter) Write(data []byte) (int, error) { return w(data) }

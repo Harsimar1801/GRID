@@ -1,0 +1,39 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "GRID Worker",
+  "identifier": "local.grid.worker",
+  "version": "0.1.0",
+  "build": {
+    "beforeDevCommand": {
+      "script": "npm run prepare-native -w apps/desktop",
+      "cwd": "../..",
+      "wait": true
+    },
+    "beforeBuildCommand": {
+      "script": "npm run prepare-native -w apps/desktop",
+      "cwd": "../.."
+    },
+    "frontendDist": "dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "GRID Worker",
+        "width": 920,
+        "height": 750,
+        "minWidth": 430,
+        "minHeight": 550,
+        "dragDropEnabled": false
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; style-src 'self' 'unsafe-inline'; connect-src ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "externalBin": ["binaries/grid-worker"],
+    "icon": ["icons/icon.ico", "icons/icon.png"]
+  }
+}
