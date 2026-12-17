@@ -1,7 +1,11 @@
 {
   "name": "grid",
   "private": true,
-  "workspaces": ["apps/web", "apps/desktop"],
+  "workspaces": [
+    "apps/web",
+    "apps/desktop",
+    "apps/website"
+  ],
   "scripts": {
     "dev": "npm run dev -w apps/web",
     "test:web": "npm test -w apps/web",
@@ -12,7 +16,12 @@
     "verify:desktop": "node apps/desktop/verify-package.mjs",
     "release:desktop": "npm run desktop -- build && npm run verify:desktop",
     "build:desktop": "npm run build -w apps/desktop",
-    "test:desktop": "npm test -w apps/desktop"
+    "test:desktop": "npm test -w apps/desktop",
+    "dev:site": "npm run dev -w apps/website",
+    "build:site": "npm run build -w apps/website",
+    "lint:site": "npm run lint -w apps/website",
+    "preview:site": "npm run preview -w apps/website",
+    "test:site": "npm run test -w apps/website"
   },
   "devDependencies": {
     "@bufbuild/buf": "1.76.0",
