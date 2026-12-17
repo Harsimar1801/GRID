@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "runtime": "cmake",
+  "sources": [
+    "src/math.c"
+  ],
+  "inputs": [],
+  "dependencies": []
+}

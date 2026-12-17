@@ -14,9 +14,127 @@ import (
 	"grid.local/grid/internal/execution"
 	"grid.local/grid/internal/ingest"
 	"grid.local/grid/internal/partition"
+	"grid.local/grid/internal/project"
 	"grid.local/grid/internal/workload"
+	"grid.local/grid/internal/workload/buildjob"
+	"grid.local/grid/internal/workload/javajob"
 	"grid.local/grid/internal/workload/predefined"
+	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/sciencejob"
+	"grid.local/grid/internal/workload/videojob"
 )
+
+type operationRequest struct {
+	Operation         json.RawMessage  `json:"operation"`
+	Policy            execution.Policy `json:"policy"`
+	MaxRecords        int64            `json:"max_records"`
+	CheckpointRecords *int64           `json:"checkpoint_records"`
+	PartitionProfile  string           `json:"partition_profile"`
+}
+
+// submitWorkload resolves an operator request against local runtime policy.
+// Clients can reference an installed approval but never supply one.
+func (s *Server) submitWorkload(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		method(w, http.MethodPost)
+		return
+	}
+	var req struct {
+		Runtime       string `json:"runtime"`
+		DatasetID     string `json:"dataset_id"`
+		ProjectSHA256 string `json:"project_sha256"`
+		operationRequest
+	}
+	if decodeSubmission(w, r, predefined.MaxConfig*2, &req) != nil {
+		datasetError(w, ingest.ErrInvalid)
+		return
+	}
+	if !datasetID(w, req.DatasetID) {
+		return
+	}
+	var pkg *project.Package
+	switch req.Runtime {
+	case pythonjob.Name:
+		if req.operationRequest.hasExecutionConfig() || !req.Policy.Valid() || req.Policy.MaxAttempts > 1 && !req.Policy.SideEffectFree || req.Policy.MinCPU != 0 || req.Policy.MinRAM != 0 {
+			datasetError(w, ingest.ErrInvalid)
+			return
+		}
+		s.planPython(w, r, req.DatasetID, req.ProjectSHA256, req.Policy)
+		return
+	case predefined.Name:
+		if req.ProjectSHA256 != "" {
+			datasetError(w, ingest.ErrInvalid)
+			return
+		}
+	case project.Runtime:
+		if !s.applyProjectApproval(w, req.ProjectSHA256, &req.operationRequest) {
+			return
+		}
+		pkg = s.Project
+	default:
+		datasetError(w, ingest.ErrInvalid)
+		return
+	}
+	s.planOperation(w, r, req.DatasetID, req.operationRequest, pkg)
+}
+
+func (input operationRequest) hasExecutionConfig() bool {
+	return input.Operation != nil || input.PartitionProfile != "" || input.MaxRecords != 0 || input.CheckpointRecords != nil
+}
+func (s *Server) applyProjectApproval(w http.ResponseWriter, digest string, input *operationRequest) bool {
+	if s.Project == nil || digest != s.Project.ID() {
+		problem(w, 403, "PermissionDenied", "project is not approved")
+		return false
+	}
+	if input.hasExecutionConfig() {
+		datasetError(w, ingest.ErrInvalid)
+		return false
+	}
+	input.Operation = s.Project.Operation()
+	return true
+}
+
+func (s *Server) runtimes(w http.ResponseWriter, r *http.Request) {
+	g := s.grants(r.Context())
+	if r.Method != http.MethodGet {
+		method(w, http.MethodGet)
+		return
+	}
+	managed, approved, err := s.Jobs.RuntimeCounts(r.Context(), s.Project.ID(), s.PollWindow)
+	if err != nil {
+		rpcError(w, failure(err))
+		return
+	}
+	rows := []map[string]any{{"runtime": predefined.Name, "reporting_workers": managed}}
+	if s.Project != nil {
+		rows = append(rows, map[string]any{"runtime": project.Runtime, "project_sha256": s.Project.ID(), "image": s.Project.Image(), "reporting_workers": approved})
+	}
+	if p := g.PythonApproval; p != nil {
+		rows = append(rows, map[string]any{"runtime": pythonjob.Name, "project_sha256": p.ID(), "image": p.Image, "python_version": p.Version,
+			"cpu_percent": p.CPU, "ram_mib": p.RAM, "timeout_seconds": p.Seconds, "package_sha256": p.Package, "input_sha256": p.Input})
+	}
+	if p := g.NativeApproval; p != nil {
+		rows = append(rows, map[string]any{"runtime": p.Adapter, "project_sha256": p.ID(), "package_sha256": p.Package, "image": p.Image, "compiler": p.Compiler, "compiler_version": p.Version,
+			"cpu_percent": p.CPU, "ram_mib": p.RAM, "compile_timeout_seconds": p.BuildSeconds, "run_timeout_seconds": p.RunSeconds, "run": p.Run})
+	}
+	if p := g.ScientificApproval; p.Valid() {
+		rows = append(rows, map[string]any{"runtime": sciencejob.Name, "project_sha256": p.ID(), "image": p.Image, "operation": p.Operation.Kind(), "runtime_version": p.Version,
+			"cpu_percent": p.CPU, "ram_mib": p.RAM, "timeout_seconds": p.Seconds})
+	}
+	if p := g.VideoApproval; p.Valid() {
+		rows = append(rows, map[string]any{"runtime": videojob.Name, "project_sha256": p.ID(), "input_sha256": p.Input, "operation": p.Operation, "image": p.Image, "ffmpeg_version": p.Version,
+			"cpu_percent": p.CPU, "ram_mib": p.RAM, "timeout_seconds": p.Seconds})
+	}
+	if p := g.BuildApproval; p.Valid() {
+		rows = append(rows, map[string]any{"runtime": buildjob.Name, "project_sha256": p.ID(), "package_sha256": p.Package, "image": p.Image, "profile": p.Profile, "tool_version": p.Version,
+			"cpu_percent": p.CPU, "ram_mib": p.RAM, "timeout_seconds": p.Seconds})
+	}
+	if p := g.JavaApproval; p != nil {
+		rows = append(rows, map[string]any{"runtime": javajob.Name, "project_sha256": p.ID(), "package_sha256": p.Package, "image": p.Image, "jdk_version": p.Version,
+			"cpu_percent": p.CPU, "ram_mib": p.RAM, "compile_timeout_seconds": p.BuildSeconds, "run_timeout_seconds": p.RunSeconds, "main_class": p.MainClass})
+	}
+	send(w, 200, rows)
+}
 
 func (s *Server) submitOperation(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -27,16 +145,16 @@ func (s *Server) submitOperation(w http.ResponseWriter, r *http.Request) {
 	if !datasetID(w, id) {
 		return
 	}
-	var input struct {
-		Operation         json.RawMessage  `json:"operation"`
-		Policy            execution.Policy `json:"policy"`
-		MaxRecords        int64            `json:"max_records"`
-		CheckpointRecords *int64           `json:"checkpoint_records"`
-		PartitionProfile  string           `json:"partition_profile"`
+	var input operationRequest
+	if decodeSubmission(w, r, predefined.MaxConfig*2, &input) != nil {
+		datasetError(w, ingest.ErrInvalid)
+		return
 	}
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, predefined.MaxConfig*2))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&input); err != nil || dec.Decode(new(any)) != io.EOF || !input.Policy.Valid() ||
+	s.planOperation(w, r, id, input, nil)
+}
+
+func (s *Server) planOperation(w http.ResponseWriter, r *http.Request, id string, input operationRequest, pkg *project.Package) {
+	if !input.Policy.Valid() ||
 		input.MaxRecords < 0 || input.MaxRecords > 10000 {
 		datasetError(w, ingest.ErrInvalid)
 		return
@@ -119,7 +237,12 @@ func (s *Server) submitOperation(w http.ResponseWriter, r *http.Request) {
 		datasetError(w, ingest.ErrInvalid)
 		return
 	}
-	job, err := s.Jobs.SubmitOperation(r.Context(), manifest, normalized, input.Policy)
+	var job string
+	if pkg != nil {
+		job, err = s.Jobs.SubmitProject(r.Context(), manifest, pkg, input.Policy)
+	} else {
+		job, err = s.Jobs.SubmitOperation(r.Context(), manifest, normalized, input.Policy)
+	}
 	if errors.Is(err, execution.ErrIdempotency) {
 		rpcError(w, failure(err))
 		return

@@ -13,8 +13,17 @@ import (
 	"time"
 
 	"github.com/joho/godotenv"
+	"grid.local/grid/internal/artifact"
 	"grid.local/grid/internal/execution"
+	"grid.local/grid/internal/project"
+	"grid.local/grid/internal/runtimeprofile"
 	"grid.local/grid/internal/scheduler"
+	"grid.local/grid/internal/workload/buildjob"
+	"grid.local/grid/internal/workload/javajob"
+	"grid.local/grid/internal/workload/nativejob"
+	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/sciencejob"
+	"grid.local/grid/internal/workload/videojob"
 )
 
 type Objects struct {
@@ -23,12 +32,28 @@ type Objects struct {
 }
 
 type Config struct {
+	HideGPU            bool
+	RuntimeProfiles    runtimeprofile.Registry
+	RuntimeCacheBytes  int64
+	Project            *project.Package
+	PythonApproval     *pythonjob.Approval
+	NativeApproval     *nativejob.Approval
+	NativeBundle       string
+	JavaApproval       *javajob.Approval
+	BuildApproval      *buildjob.Approval
+	VideoApproval      *videojob.Approval
+	ScientificApproval *sciencejob.Approval
+	BuildBundle        string
+	JavaBundle         string
+	PythonBundle       string
 	// Set only by the managed desktop after validating the enrolled bundle.
 	WorkerFingerprint            string
 	TLSDir                       string
 	HTTP                         string
 	ShutdownTimeout              time.Duration
 	CheckpointRetention          time.Duration
+	ArtifactQuota                int64
+	ArtifactRetention            time.Duration
 	RPC, Token, Database, Redis  string
 	LANWorkers                   bool
 	Objects                      Objects
@@ -77,6 +102,11 @@ func WorkerSettings(values map[string]string) (Config, error) {
 
 func read(role string, get func(string) string) (Config, error) {
 	var c Config
+	if role == "runtime" {
+		c.WorkerStateDir = get("GRID_WORKER_STATE_DIR")
+		err := c.readRuntimeProfiles(get, false)
+		return c, err
+	}
 	if role == "worker" {
 		switch get("GRID_PARTICIPATE") {
 		case "", "false":
@@ -143,6 +173,17 @@ func read(role string, get func(string) string) (Config, error) {
 			}
 		}
 		var err error
+		c.ArtifactQuota, err = byteLimit(get("GRID_ARTIFACT_QUOTA_BYTES"), artifact.DefaultQuota, 1<<40)
+		if err != nil || c.ArtifactQuota < 1 {
+			return c, errors.New("invalid GRID_ARTIFACT_QUOTA_BYTES")
+		}
+		c.ArtifactRetention = artifact.DefaultRetention
+		if v := get("GRID_ARTIFACT_RETENTION"); v != "" {
+			c.ArtifactRetention, err = time.ParseDuration(v)
+			if err != nil || c.ArtifactRetention < time.Minute || c.ArtifactRetention > 30*24*time.Hour {
+				return c, errors.New("GRID_ARTIFACT_RETENTION must be 1m..720h")
+			}
+		}
 		c.DatasetMaxFile, err = byteLimit(get("GRID_DATASET_MAX_FILE_BYTES"), 64<<20, 1<<30)
 		if err != nil {
 			return c, errors.New("invalid GRID_DATASET_MAX_FILE_BYTES")
@@ -239,7 +280,201 @@ func read(role string, get func(string) string) (Config, error) {
 	default:
 		return c, fmt.Errorf("unknown component %q", role)
 	}
+	if role == "controller" || role == "worker" {
+		key := "GRID_CONTROLLER_PROJECT"
+		if role == "worker" {
+			key = "GRID_WORKER_PROJECT"
+		}
+		if path := get(key); path != "" {
+			pkg, err := project.Load(path, get("GRID_PROJECT_SIGNER"))
+			if err != nil {
+				return c, err
+			}
+			if role == "controller" && c.Objects.Address == "" {
+				return c, errors.New("project requires configured dataset storage")
+			}
+			host, _, _ := net.SplitHostPort(c.RPC)
+			if role == "worker" && !validAddress(c.RPC, true) && !PrivateIPv4(host) {
+				return c, errors.New("project requires loopback or a private IPv4 controller")
+			}
+			if role == "worker" && (!pkg.Allows(c.Offer.WorkerID) || c.ExecutionImageID != pkg.Image()) {
+				return c, errors.New("project requires an approved GRID_WORKER_ID and matching GRID_EXECUTION_IMAGE_ID")
+			}
+			c.Project = pkg
+		}
+	}
+	if role == "controller" || role == "worker" {
+		key := "GRID_CONTROLLER_PYTHON_APPROVAL"
+		if role == "worker" {
+			key = "GRID_WORKER_PYTHON_APPROVAL"
+		}
+		if path := get(key); path != "" {
+			approval, err := pythonjob.Load(path)
+			if err != nil {
+				return c, err
+			}
+			if role == "controller" && c.Objects.Address == "" {
+				return c, errors.New("Python approval requires dataset storage")
+			}
+			if role == "worker" {
+				host, _, _ := net.SplitHostPort(c.RPC)
+				c.PythonBundle = get("GRID_WORKER_PYTHON_BUNDLE")
+				if c.Project != nil || !approval.Placement.Local() || !approval.Allows(c.Offer.WorkerID) || c.ExecutionImageID == "" ||
+					c.PythonBundle == "" || int(c.Offer.MemoryMiB) < approval.RAM ||
+					!validAddress(c.RPC, true) && !PrivateIPv4(host) {
+					return c, errors.New("Python approval requires matching worker identity, resource limits, local bundle, dataset executor and private controller")
+				}
+			}
+			c.PythonApproval = approval
+		}
+		nativeKey := "GRID_CONTROLLER_NATIVE_APPROVAL"
+		if role == "worker" {
+			nativeKey = "GRID_WORKER_NATIVE_APPROVAL"
+		}
+		if path := get(nativeKey); path != "" {
+			approval, err := nativejob.Load(path)
+			if err != nil {
+				return c, err
+			}
+			if role == "worker" {
+				host, _, _ := net.SplitHostPort(c.RPC)
+				c.NativeBundle = get("GRID_WORKER_NATIVE_BUNDLE")
+				if c.Project != nil || c.PythonApproval != nil || !approval.Placement.Local() || !approval.Allows(c.Offer.WorkerID) || c.ExecutionImageID == "" ||
+					c.NativeBundle == "" || int(c.Offer.MemoryMiB) < approval.RAM ||
+					!validAddress(c.RPC, true) && !PrivateIPv4(host) {
+					return c, errors.New("native approval requires matching worker identity, resource limits, local bundle, dataset executor and private controller")
+				}
+			}
+			c.NativeApproval = approval
+		}
+		javaKey := "GRID_CONTROLLER_JAVA_APPROVAL"
+		if role == "worker" {
+			javaKey = "GRID_WORKER_JAVA_APPROVAL"
+		}
+		if path := get(javaKey); path != "" {
+			approval, err := javajob.Load(path)
+			if err != nil {
+				return c, err
+			}
+			if role == "worker" {
+				host, _, _ := net.SplitHostPort(c.RPC)
+				c.JavaBundle = get("GRID_WORKER_JAVA_BUNDLE")
+				if c.Project != nil || c.PythonApproval != nil || c.NativeApproval != nil || !approval.Placement.Local() || !approval.Allows(c.Offer.WorkerID) ||
+					c.ExecutionImageID == "" || c.JavaBundle == "" || int(c.Offer.MemoryMiB) < approval.RAM ||
+					!validAddress(c.RPC, true) && !PrivateIPv4(host) {
+					return c, errors.New("Java approval requires matching worker identity, resource limits, local bundle, dataset executor and private controller")
+				}
+			}
+			c.JavaApproval = approval
+		}
+		if err := c.readRuntimeProfiles(get, role == "controller"); err != nil {
+			return c, err
+		}
+		matching := func(kind runtimeprofile.Kind, image string) bool {
+			profile, ok := c.RuntimeProfiles.Find(kind)
+			return ok && profile.ImageID == image && (role == "controller" || c.RuntimeCacheBytes > 0)
+		}
+		if c.PythonApproval != nil && !matching(runtimeprofile.Python, c.PythonApproval.Image) ||
+			c.NativeApproval != nil && !matching(c.NativeApproval.Compiler, c.NativeApproval.Image) ||
+			c.JavaApproval != nil && !matching(runtimeprofile.Java, c.JavaApproval.Image) {
+			return c, errors.New("approved projects require matching runtime registry pins and a nonzero worker cache budget")
+		}
+		buildKey := "GRID_CONTROLLER_BUILD_APPROVAL"
+		if role == "worker" {
+			buildKey = "GRID_WORKER_BUILD_APPROVAL"
+		}
+		if path := get(buildKey); path != "" {
+			a, err := buildjob.Load(path)
+			if err != nil {
+				return c, err
+			}
+			p, ok := c.RuntimeProfiles.Find(a.Profile)
+			if !ok || p.ImageID != a.Image {
+				return c, errors.New("build approval requires the matching profile and image in the local runtime registry")
+			}
+			if role == "worker" {
+				host, _, _ := net.SplitHostPort(c.RPC)
+				c.BuildBundle = get("GRID_WORKER_BUILD_BUNDLE")
+				if c.RuntimeCacheBytes == 0 || c.Project != nil || c.PythonApproval != nil || c.NativeApproval != nil || c.JavaApproval != nil ||
+					!a.Placement.Local() || !a.Allows(c.Offer.WorkerID) || c.ExecutionImageID == "" || c.BuildBundle == "" || int(c.Offer.MemoryMiB) < a.RAM ||
+					!validAddress(c.RPC, true) && !PrivateIPv4(host) {
+					return c, errors.New("build approval requires one matching private worker, local bundle, resource limits, approved runtime registry, cache and dataset executor")
+				}
+			}
+			c.BuildApproval = a
+		}
+		key = "GRID_CONTROLLER_VIDEO_APPROVAL"
+		if role == "worker" {
+			key = "GRID_WORKER_VIDEO_APPROVAL"
+		}
+		if path := get(key); path != "" {
+			a, err := videojob.Load(path)
+			if err != nil {
+				return c, err
+			}
+			p, ok := c.RuntimeProfiles.Find(runtimeprofile.FFmpeg)
+			if !ok || p.ImageID != a.Image {
+				return c, errors.New("video approval requires a matching FFmpeg registry pin")
+			}
+			if role == "controller" && c.Objects.Address == "" {
+				return c, errors.New("video requires configured object storage")
+			}
+			if role == "worker" {
+				host, _, _ := net.SplitHostPort(c.RPC)
+				if c.RuntimeCacheBytes == 0 || c.Project != nil || c.PythonApproval != nil || c.NativeApproval != nil || c.JavaApproval != nil || c.BuildApproval != nil ||
+					!a.Placement.Local() || !a.Allows(c.Offer.WorkerID) || c.ExecutionImageID == "" || int(c.Offer.MemoryMiB) < a.RAM || !validAddress(c.RPC, true) && !PrivateIPv4(host) {
+					return c, errors.New("video requires one approved private worker, dataset executor, cache and matching resource limits")
+				}
+			}
+			c.VideoApproval = a
+		}
+		key = "GRID_CONTROLLER_SCIENTIFIC_APPROVAL"
+		if role == "worker" {
+			key = "GRID_WORKER_SCIENTIFIC_APPROVAL"
+		}
+		if path := get(key); path != "" {
+			a, err := sciencejob.Load(path)
+			if err != nil {
+				return c, err
+			}
+			p, ok := c.RuntimeProfiles.Find(runtimeprofile.Scientific)
+			if !ok || p.ImageID != a.Image {
+				return c, errors.New("scientific approval requires a matching scientific registry pin")
+			}
+			if role == "worker" {
+				host, _, _ := net.SplitHostPort(c.RPC)
+				if c.RuntimeCacheBytes == 0 || c.Project != nil || c.PythonApproval != nil || c.NativeApproval != nil || c.JavaApproval != nil || c.BuildApproval != nil || c.VideoApproval != nil ||
+					!a.Placement.Local() || !a.Allows(c.Offer.WorkerID) || c.ExecutionImageID == "" || int(c.Offer.MemoryMiB) < a.RAM || !validAddress(c.RPC, true) && !PrivateIPv4(host) {
+					return c, errors.New("scientific approval requires one private worker, matching limits, dataset executor and cache")
+				}
+			}
+			c.ScientificApproval = a
+		}
+	}
 	return c, nil
+}
+
+func (c *Config) readRuntimeProfiles(get func(string) string, controller bool) error {
+	key := "GRID_WORKER_RUNTIME_REGISTRY"
+	if controller {
+		key = "GRID_CONTROLLER_RUNTIME_REGISTRY"
+	}
+	registry, err := runtimeprofile.LoadRegistry(get(key))
+	if err != nil {
+		return err
+	}
+	c.RuntimeProfiles = registry
+	if controller {
+		return nil
+	}
+	if raw := get("GRID_RUNTIME_CACHE_BYTES"); raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || n < 0 || n > runtimeprofile.MaxBytes {
+			return errors.New("GRID_RUNTIME_CACHE_BYTES must be in 0..68719476736")
+		}
+		c.RuntimeCacheBytes = n
+	}
+	return nil
 }
 
 const RPCTimeout = 5 * time.Second

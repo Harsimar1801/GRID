@@ -1,5 +1,7 @@
 # GRID execution benchmarks
 
+This guide reproduces Prototype 1 dataset benchmarks. Prototype 2 build cache and numerical benchmarks use different workloads and timing boundaries. Review their commands and evidence before comparing results. [Prototype 2 benchmark notes](BENCHMARK_RESULTS.md#prototype-2-local-evidence)
+
 The opt-in suite in [cmd/controller](../cmd/controller/bench_suite_test.go) runs the real controller and Go worker agents on one computer. Each worker has its own approved mTLS identity, gRPC channel and local Docker sandbox. Agents run in goroutines inside the test process. They share one physical CPU, RAM, Docker daemon, network stack, PostgreSQL and object store. Agent telemetry is injected. The host CPU and memory samples in the report come from the OS. **Treat these results as local concurrent execution measurements.** They do not establish multi-device speedup or LAN performance.
 
 See the [measured Windows results](benchmarks/windows-local-2026-12-15.md) for the first complete trial, with all seven reference checksums and the recovery measurements.

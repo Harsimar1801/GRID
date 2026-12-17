@@ -9,6 +9,10 @@ import (
 )
 
 type Offer struct {
+	// Set only by the authenticated controller, never by a worker.
+	ReviewID             string
+	CheckRetirement      bool
+	ProjectSHA256        string
 	WorkerID             string
 	SessionID            string
 	CPU, MemoryMiB       uint32

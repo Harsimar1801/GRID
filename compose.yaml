@@ -24,6 +24,7 @@ services:
       interval: 3s
       timeout: 3s
       retries: 20
+  # Allow four volumes each for the default collection and the GRID S3 bucket.
   objects:
     image: chrislusf/seaweedfs:3.97
     environment:
@@ -34,7 +35,7 @@ services:
       - |
         umask 077
         printf '{"identities":[{"name":"grid","credentials":[{"accessKey":"%s","secretKey":"%s"}],"actions":["Admin","Read","Write","List"]}]}' "$$AWS_ACCESS_KEY_ID" "$$AWS_SECRET_ACCESS_KEY" > /tmp/s3.json
-        exec weed server -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -volume.max=4 -s3 -s3.config=/tmp/s3.json
+        exec weed server -dir=/data -ip=127.0.0.1 -ip.bind=0.0.0.0 -volume.max=8 -s3 -s3.config=/tmp/s3.json
     ports: ["127.0.0.1:59000:8333"]
     volumes: ["objects:/data"]
     healthcheck:

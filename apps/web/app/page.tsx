@@ -2,6 +2,8 @@
 import { useState, useEffect, useSyncExternalStore } from "react";
 import {
   LayoutDashboard,
+  PanelsTopLeft,
+  Boxes,
   Layers3,
   Network,
   Server,
@@ -28,12 +30,16 @@ import { Overview, Jobs, Details, jobName } from "./workloads";
 import { Topology, Workers } from "./network";
 import { Create } from "./create";
 import { Scheduler, Benchmarks } from "./insights";
+import { Studio } from "./studio";
+import { Registry } from "./runtimes";
 
 const pages = [
   ["overview", "Overview", LayoutDashboard],
   ["workloads", "Workloads", Layers3],
   ["topology", "Network topology", Network],
   ["workers", "Workers", Server],
+  ["studio", "Workload studio", PanelsTopLeft],
+  ["runtimes", "Runtime registry", Boxes],
   ["scheduler", "Scheduler insights", ChartNoAxesCombined],
   ["benchmarks", "Benchmarks", Timer],
   ["create", "Create workload", Plus],
@@ -168,9 +174,9 @@ function Shell({
         </button>
         <nav aria-label="Main navigation">
           <h3>Cluster</h3>
-          {navigation.slice(0, 4)}
+          {navigation.slice(0, 6)}
           <h3>Performance</h3>
-          {navigation.slice(4)}
+          {navigation.slice(6)}
         </nav>
         <nav className="bottom" aria-label="Console tools">
           <button
@@ -289,7 +295,7 @@ function Shell({
             <Overview c={c} />
           ) : active === "workloads" ? (
             job ? (
-              <Details key={job} job={job} c={c} />
+              <Details key={hash} job={job} c={c} view={hash.split("/")[2]} />
             ) : (
               <Jobs c={c} />
             )
@@ -297,6 +303,10 @@ function Shell({
             <Topology c={c} />
           ) : active === "workers" ? (
             <Workers key={hash} c={c} focus={arg} />
+          ) : active === "studio" ? (
+            <Studio key={hash} c={c} initial={arg} />
+          ) : active === "runtimes" ? (
+            <Registry c={c} />
           ) : active === "create" ? (
             <Create c={c} />
           ) : active === "scheduler" ? (
@@ -325,6 +335,11 @@ function Shell({
           <p>
             Register an opted-in worker with a pinned GRID image before running
             a dataset workload. A queued job can wait for compatible capacity.
+          </p>
+          <p>
+            Check Runtime registry for prepared images. Workload studio submits
+            approved projects. Open a workload to monitor its execution and
+            download artifacts.
           </p>
           <p>Press Ctrl or ⌘ + K to find a worker, job or page.</p>
           <button onClick={c.connect}>Connection settings</button>

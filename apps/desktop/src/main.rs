@@ -28,14 +28,34 @@ fn refresh(app: &AppHandle) {
     }
 }
 #[tauri::command]
-fn control(app: AppHandle, action: String, consent: bool) -> Result<(), &'static str> {
+fn control(
+    app: AppHandle,
+    action: String,
+    consent: bool,
+    category: Option<String>,
+    kind: Option<String>,
+    image_id: Option<String>,
+    task: Option<String>,
+    code: Option<String>,
+) -> Result<(), &'static str> {
     let state = app.state::<Local>();
     let mut worker = state.lock().unwrap();
     match action.as_str() {
         "pause" | "resume" => worker.pause(action == "pause")?,
         "stop" => worker.stop(),
-        "enroll" | "start" => {
-            let child = worker.spawn(&action, consent)?;
+        "cancel-task" => worker.cancel_task(task.as_deref().unwrap_or(""))?,
+        "setup-check" | "setup-login" | "setup-unlogin" | "setup-wsl" | "setup-docker"
+        | "setup-prepare" | "setup-test" | "setup-discover" | "setup-pair" | "enroll" | "start"
+        | "runtime-inbox" | "runtime-admit" | "runtime-approve" | "runtime-reject"
+        | "runtime-revoke" | "runtime-status" | "runtime-prepare" | "runtime-clean" => {
+            let child = worker.spawn_request(
+                code.as_deref().unwrap_or(""),
+                &action,
+                consent,
+                category.as_deref().unwrap_or(""),
+                kind.as_deref().unwrap_or(""),
+                image_id.as_deref().unwrap_or(""),
+            )?;
             let handle = app.clone();
             std::thread::spawn(move || {
                 let state = handle.state::<Local>();
@@ -87,7 +107,8 @@ fn tray(app: &AppHandle) -> tauri::Result<()> {
             }
             "quit" => app.exit(0),
             id => {
-                if let Err(e) = control(app.clone(), id.into(), false) {
+                if let Err(e) = control(app.clone(), id.into(), false, None, None, None, None, None)
+                {
                     let state = app.state::<Local>();
                     let mut w = state.lock().unwrap();
                     if w.running {

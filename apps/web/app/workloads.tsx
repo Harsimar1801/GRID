@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { RuntimeLog } from "./runtime-log";
+import { Artifacts } from "./artifacts";
 import {
   Server,
   Cpu,
@@ -39,7 +41,9 @@ import { Empty, Access, Badge, KeyValue, Meter, id } from "./ui";
 import { MapPanel } from "./network";
 import { operations } from "./create";
 export const jobName = (j: Job) =>
-  j.name || operations[j.kind || ""] || "Line count";
+  j.name ||
+  operations[j.kind || ""] ||
+  (j.kind?.startsWith("grid.") ? j.kind : "Line count");
 function stats(c: Cluster) {
   const workers = c.data?.workers || [];
   const offered = workers.map(capacity).filter((x) => x.eligible);
@@ -318,7 +322,15 @@ function forecast(eta?: ETA) {
     return duration(eta.lower_seconds) + " – " + duration(eta.upper_seconds);
   return "—";
 }
-function DownloadButton({ job, c }: { job: Job; c: Cluster }) {
+function DownloadButton({
+  job,
+  c,
+  task,
+}: {
+  job: Job;
+  c: Cluster;
+  task?: string;
+}) {
   const [pending, busy] = useState(false),
     [error, set] = useState("");
   async function download() {
@@ -330,7 +342,12 @@ function DownloadButton({ job, c }: { job: Job; c: Cluster }) {
         throw new Error("Reconnect as an operator to download this result.");
       const res = legacy
         ? null
-        : await request("/v1/jobs/" + job.id + "/artifact", c.token);
+        : await request(
+            task
+              ? "/v1/tasks/" + task + "/result"
+              : "/v1/jobs/" + job.id + "/artifact",
+            c.token,
+          );
       const file =
         (await res?.blob()) ??
         new Blob([JSON.stringify({ lines: job.lines })], {
@@ -363,8 +380,16 @@ function DownloadButton({ job, c }: { job: Job; c: Cluster }) {
     </div>
   );
 }
-export function Details({ job, c }: { job: string; c: Cluster }) {
-  const [tab, select] = useState("Partitions");
+export function Details({
+  job,
+  c,
+  view,
+}: {
+  job: string;
+  c: Cluster;
+  view?: string;
+}) {
+  const [chosen, select] = useState("");
   const t = useRead<Task[]>(
     c.token ? "/v1/jobs/" + job + "/tasks" : "",
     c.token,
@@ -395,6 +420,14 @@ export function Details({ job, c }: { job: string; c: Cluster }) {
   const tasks = t.data || [],
     eta = e.data;
   const journal = a.data;
+  const remote = j.kind?.startsWith("grid.") && j.kind !== "grid.cpu.v1";
+  const tab =
+    chosen ||
+    (remote && view === "artifacts"
+      ? "Artifact explorer"
+      : remote && view === "monitor"
+        ? "Execution logs"
+        : "Partitions");
   const logs =
     journal?.attempts
       .flatMap((r) => [
@@ -430,8 +463,30 @@ export function Details({ job, c }: { job: string; c: Cluster }) {
         <div className="padded">
           <div className="between wrap">
             <code>{job}</code>
-            {j.state === "succeeded" && c.token && (
-              <DownloadButton c={c} job={j} />
+            {remote && c.token && (
+              <div className="tools wrap">
+                <a
+                  className="button"
+                  onClick={() => select("Execution logs")}
+                  href={"#workloads/" + job + "/monitor"}
+                >
+                  Execution monitor
+                </a>
+                <a
+                  className="button"
+                  onClick={() => select("Artifact explorer")}
+                  href={"#workloads/" + job + "/artifacts"}
+                >
+                  Artifacts
+                </a>
+              </div>
+            )}
+            {j.state === "succeeded" && c.token && (!remote || tasks[0]) && (
+              <DownloadButton
+                c={c}
+                job={j}
+                task={remote ? tasks[0].id : undefined}
+              />
             )}
           </div>
           <div className="statLine">
@@ -491,6 +546,7 @@ export function Details({ job, c }: { job: string; c: Cluster }) {
                 "Execution logs",
                 "Checkpoint history",
                 "Recovery events",
+                ...(remote ? ["Artifact explorer"] : []),
               ].map((x) => (
                 <button
                   key={x}
@@ -554,6 +610,34 @@ export function Details({ job, c }: { job: string; c: Cluster }) {
                 </div>
                 {!t.data && !t.error && <Empty loading>Reading tasks…</Empty>}
               </>
+            ) : tab === "Artifact explorer" ? (
+              !["succeeded", "failed", "cancelled"].includes(j.state) ? (
+                <Empty>Artifacts are available after the attempt ends.</Empty>
+              ) : tasks[0] ? (
+                <Artifacts
+                  key={tasks[0].id}
+                  c={c}
+                  job={job}
+                  task={tasks[0].id}
+                />
+              ) : (
+                <Empty error={!!t.error} loading={!t.data && !t.error}>
+                  {t.error || (t.data ? "No task found." : "Reading tasks…")}
+                </Empty>
+              )
+            ) : tab === "Execution logs" && remote && !tasks[0] ? (
+              <Empty error={!!t.error} loading={!t.data && !t.error}>
+                {t.error || (t.data ? "No task found." : "Reading tasks…")}
+              </Empty>
+            ) : tab === "Execution logs" && remote && tasks[0] ? (
+              <div className="padded">
+                <RuntimeLog
+                  key={job + tasks[0].id}
+                  job={job}
+                  task={tasks[0].id}
+                  token={c.token}
+                />
+              </div>
             ) : (
               <div className="padded">
                 {tab === "Execution logs"
@@ -579,7 +663,9 @@ export function Details({ job, c }: { job: string; c: Cluster }) {
                         {x.worker_id}{" "}
                         {x.reason
                           ? title(x.reason)
-                          : x.records + " records · batch " + x.batches}
+                          : x.records != null && x.batches != null
+                            ? x.records + " records · batch " + x.batches
+                            : ""}
                       </div>
                     ))}
                 {!(tab === "Execution logs" ? logs : events).length && (

@@ -8,10 +8,17 @@ import (
 	"github.com/jackc/pgx/v5"
 	"grid.local/grid/internal/checkpoint"
 	"grid.local/grid/internal/execution"
+	"grid.local/grid/internal/project"
 	"grid.local/grid/internal/scheduler"
 	"grid.local/grid/internal/transport"
+	"grid.local/grid/internal/workload/buildjob"
 	"grid.local/grid/internal/workload/dataset"
+	"grid.local/grid/internal/workload/javajob"
+	"grid.local/grid/internal/workload/nativejob"
 	"grid.local/grid/internal/workload/predefined"
+	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/sciencejob"
+	"grid.local/grid/internal/workload/videojob"
 )
 
 type AdaptiveQueue struct {
@@ -64,8 +71,8 @@ func selectWorker(ctx context.Context, tx pgx.Tx, policy scheduler.Policy, job, 
  WHERE worker_id=w.id AND ended_at IS NOT NULL ORDER BY ended_at DESC,id LIMIT 32) recent
  ) h
  WHERE w.unregistered_at IS NULL AND (w.last_poll_at>=$1 OR wh.health='BUSY') AND w.cpu_slots IS NOT NULL
- AND w.dataset_execution AND (NOT $3 OR w.checkpoint_version=$4) ORDER BY w.id COLLATE "C"`,
-		now.Add(-policy.PollWindow), now.Add(-policy.TelemetryTTL), batched, checkpoint.Version)
+ AND w.dataset_execution AND (NOT $3 OR w.checkpoint_version=$4) AND ($5::text='' OR w.project_sha256=$5) ORDER BY w.id COLLATE "C"`,
+		now.Add(-policy.PollWindow), now.Add(-policy.TelemetryTTL), batched, checkpoint.Version, l.ProjectSHA256)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +87,7 @@ func selectWorker(ctx context.Context, tx pgx.Tx, policy scheduler.Policy, job, 
 			&w.Queued, &w.Throughput, &w.Network, &w.Reliability, &supportsOperations, &w.Overloaded, &w.BusySeconds); err != nil {
 			return nil, err
 		}
-		w.Compatible = adapter == dataset.Name || adapter == predefined.Name && supportsOperations
+		w.Compatible = adapter == dataset.Name || (adapter == predefined.Name || adapter == project.Runtime || adapter == pythonjob.Name || nativejob.Supports(adapter) || adapter == javajob.Name || adapter == buildjob.Name || adapter == videojob.Name || adapter == sciencejob.Name) && supportsOperations
 		w.Slots = min(1, slots)
 		w.CPU = min(w.CPU, cpu)
 		w.RAM = min(w.RAM, ram)
@@ -96,6 +103,9 @@ func selectWorker(ctx context.Context, tx pgx.Tx, policy scheduler.Policy, job, 
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if l.ProjectSHA256 != "" && adapter != project.Runtime {
+		return selectRuntime(ctx, tx, now, policy, caller, l, task, candidates, pending)
 	}
 	if pending && policy.Elastic.Enabled {
 		return balancePending(ctx, tx, now, policy, job, caller, l, task, candidates)

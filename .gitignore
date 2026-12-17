@@ -22,3 +22,4 @@ coverage.*
 /apps/desktop/gen/
 /apps/desktop/binaries/
 /apps/desktop/dist/
+/dist/windows/

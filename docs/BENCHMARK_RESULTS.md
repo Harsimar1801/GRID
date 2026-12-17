@@ -1,4 +1,16 @@
-# GRID Prototype 1 benchmark results
+# GRID benchmark results
+
+## Prototype 2 local evidence
+
+Phase 49 added same-host measurements for runtime preparation, direct and controller-mediated execution, scheduling, project and artifact transfers, build cache reuse and recovery. [Prototype 2 measurements and scripts](PROTOTYPE_2_BENCHMARKS.md)
+
+| Measurement | Evidence and interpretation |
+| --- | --- |
+| Offline build cache | Five profiles with three paired cold/warm runs each. Warm reads reuse a verified complete artifact. Timings include runtime checks and cache I/O. Cold runs also include actual local container builds. [Timings and command](PROTOTYPE_2_STATE.md#measured-worker-build-cache-performance) |
+| Scientific calculation | Local Docker measurements cover six operations with image inspection, container lifecycle and result checks. [Command and timing boundary](SCIENTIFIC_WORKLOADS.md#reproduce-the-benchmarks) · [Recorded results](PROTOTYPE_2_STATE.md#scientific-verification) |
+| Runtime scheduling | Strategy comparisons use modeled workers and synthetic preparation, transfer and execution costs. Real tests check authorization and placement separately. [Reproduce the scheduler benchmark](RUNTIME_SCHEDULING.md) |
+
+The release demonstration is a correctness check. None of these timings measure Prototype 2 physical LAN scaling. Record hardware, tool and image versions when repeating them. The following results describe Prototype 1.
 
 ## Physical trial status
 

@@ -1,0 +1,6 @@
+apply plugin: 'java'
+jar {
+    archiveName = 'grid.jar'
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}

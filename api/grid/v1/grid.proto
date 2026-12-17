@@ -6,17 +6,52 @@ option go_package = "grid.local/grid/gen/grid/v1;gridv1";
 
 // FetchInput is a dedicated, lease-scoped data stream.
 service GridService {
+  rpc ReviewWorkloads(ReviewWorkloadsRequest) returns (ReviewWorkloadsResponse);
+  rpc DownloadReview(DownloadReviewRequest) returns (stream DownloadReviewResponse);
   rpc Submit(SubmitRequest) returns (SubmitResponse);
   rpc Inspect(InspectRequest) returns (InspectResponse);
   rpc Cancel(CancelRequest) returns (CancelResponse);
   rpc RegisterWorker(RegisterWorkerRequest) returns (RegisterWorkerResponse);
   rpc UnregisterWorker(UnregisterWorkerRequest) returns (UnregisterWorkerResponse);
+  rpc ReportRuntimeCapabilities(ReportRuntimeCapabilitiesRequest) returns (ReportRuntimeCapabilitiesResponse);
   rpc ReportTelemetry(ReportTelemetryRequest) returns (ReportTelemetryResponse);
   rpc WorkerStream(stream WorkerStreamRequest) returns (stream WorkerStreamResponse);
   rpc Claim(ClaimRequest) returns (ClaimResponse);
   rpc Report(ReportRequest) returns (ReportResponse);
   rpc FetchInput(FetchInputRequest) returns (stream FetchInputResponse);
+  rpc CommitVideo(stream CommitVideoRequest) returns (CommitVideoResponse);
 }
+
+// The first message carries only a fenced header. Subsequent messages
+// contain contiguous artifact bytes, never object keys or host paths.
+message CommitVideoRequest {
+  oneof part {
+    VideoHeader header = 1;
+    bytes data = 2;
+  }
+}
+message VideoHeader {
+  string task_id = 1;
+  string lease_id = 2;
+  string attempt_id = 3;
+  uint32 fencing_token = 4;
+  bytes result = 5;
+}
+message CommitVideoResponse {}
+
+message ReviewWorkloadsRequest {
+  string worker_id = 1;
+  string decision = 2;
+  string request_id = 3;
+  string approval_sha256 = 4;
+}
+message ReviewWorkloadsResponse { bytes inventory_json = 1; }
+message DownloadReviewRequest {
+  string worker_id = 1;
+  string request_id = 2;
+  string approval_sha256 = 3;
+}
+message DownloadReviewResponse { bytes data = 1; }
 
 message FetchInputRequest {
   string task_id = 1;
@@ -77,6 +112,29 @@ message ReportTelemetryRequest {
   HardwareProfile profile = 3;
 }
 message ReportTelemetryResponse {}
+
+// Inventory is session-scoped and advisory. It grants no execution permission.
+message ReportRuntimeCapabilitiesRequest {
+  string worker_id = 1;
+  string session_id = 2;
+  repeated RuntimeCapability profiles = 3;
+  int64 used_bytes = 4;
+  int64 limit_bytes = 5;
+}
+message RuntimeCapability {
+  string kind = 1;
+  string image_id = 2;
+  string status = 3;
+  string version = 4;
+  int64 size_bytes = 5;
+  string image_architecture = 6;
+  // Advisory locality evidence for one exact locally approved invocation.
+  string ready_approval_sha256 = 7;
+  int64 project_bytes = 8;
+  uint32 dependency_count = 9;
+  bool build_cached = 10;
+}
+message ReportRuntimeCapabilitiesResponse {}
 
 message Heartbeat {}
 message WorkerStreamRequest {
@@ -139,6 +197,8 @@ message ClaimRequest {
   bool predefined_operations = 5;
   uint32 checkpoint_version = 6;
   bool supports_fencing = 7;
+  // Optional locally approved runtime package. Empty for dataset-only workers.
+  string project_sha256 = 8;
 }
 message ClaimResponse {
   // Missing assignment means there is no eligible work.
@@ -156,6 +216,13 @@ message Assignment {
   bool retry_available = 9;
   // Strictly increasing within a task, independent of the lease secret.
   uint32 fencing_token = 10;
+  string project_sha256 = 11;
+  SimulationCheckpoint simulation = 12;
+}
+message SimulationCheckpoint {
+  uint32 version = 1;
+  uint32 samples = 2;
+  uint32 hits = 3;
 }
 message BatchPlan {
   uint32 version = 1;
@@ -181,7 +248,25 @@ message ReportRequest {
     bytes structured_result = 7;
     bytes checkpoint_result = 8;
     BatchResult batch = 9;
+    uint32 video_percent = 12;
+    ExecutionUpdate execution_update = 13;
+    SimulationCheckpoint simulation = 14;
+    string runtime_stage = 15;
   }
+}
+// Best-effort, one-way observation. Sequence starts at one per attempt.
+message ExecutionUpdate {
+  uint32 sequence = 1;
+  repeated ExecutionSample samples = 2;
+}
+message ExecutionSample {
+  string kind = 1;
+  string stage = 2;
+  string text = 3;
+  optional int32 exit_code = 4;
+  uint64 cpu_usec = 5;
+  uint64 memory_bytes = 6;
+  uint64 elapsed_usec = 7;
 }
 message Failure {
   bool retryable = 1;

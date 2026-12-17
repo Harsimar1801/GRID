@@ -1,6 +1,7 @@
 package worker
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -12,14 +13,27 @@ import (
 	"google.golang.org/grpc/status"
 	pb "grid.local/grid/gen/grid/v1"
 	"grid.local/grid/internal/checkpoint"
+	"grid.local/grid/internal/project"
+	"grid.local/grid/internal/runtimeprofile"
 	"grid.local/grid/internal/sandbox"
 	"grid.local/grid/internal/workload"
+	"grid.local/grid/internal/workload/buildjob"
 	"grid.local/grid/internal/workload/dataset"
+	"grid.local/grid/internal/workload/javajob"
+	"grid.local/grid/internal/workload/nativejob"
 	"grid.local/grid/internal/workload/predefined"
+	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/sciencejob"
+	"grid.local/grid/internal/workload/videojob"
 )
 
 type Executor interface {
 	Execute(context.Context, workload.Partition, sandbox.Stage) (workload.Result, error)
+}
+
+func (a *Agent) projectReady() bool {
+	docker, ok := a.Executor.(interface{ SupportsProject(string) bool })
+	return ok && a.Project.Allows(a.Offer.WorkerID) && docker.SupportsProject(a.Project.Image())
 }
 
 // The controller admits one slot per worker. Keep staging, execution and
@@ -32,15 +46,39 @@ func (a *Agent) poll(ctx context.Context, client pb.GridServiceClient, session s
 	if capabilities, ok := a.Executor.(interface{ SupportsPredefined() bool }); ok {
 		offer.PredefinedOperations = capabilities.SupportsPredefined()
 		if offer.PredefinedOperations {
+			if a.Java != nil {
+				offer.ProjectSha256 = a.Java.Approval.ID()
+			}
+			if a.Native != nil {
+				offer.ProjectSha256 = a.Native.Approval.ID()
+			}
+			if a.Python != nil {
+				offer.ProjectSha256 = a.Python.Approval.ID()
+			}
+			if a.projectReady() {
+				offer.ProjectSha256 = a.Project.ID()
+			}
 			offer.CheckpointVersion = checkpoint.Version
 		}
 	}
+	var nextRuntimeCheck time.Time
 	for ctx.Err() == nil {
 		if a.Power.Enabled() && (a.powerState() != powerReady || pauseRequested(a.Power)) {
 			if !wait(ctx, 2*time.Second) {
 				break
 			}
 			continue
+		}
+		if offer.PredefinedOperations && (a.Build != nil || a.Video != nil || a.Scientific != nil) && !time.Now().Before(nextRuntimeCheck) {
+			offer.ProjectSha256 = ""
+			if a.Scientific != nil && a.Scientific.Ready(ctx) {
+				offer.ProjectSha256 = a.Scientific.Approval.ID()
+			} else if a.Video != nil && a.Video.Ready(ctx) {
+				offer.ProjectSha256 = a.Video.Approval.ID()
+			} else if a.Build != nil && a.Build.Ready(ctx) {
+				offer.ProjectSha256 = a.Build.Approval.ID()
+			}
+			nextRuntimeCheck = time.Now().Add(runtimeprofile.ReportInterval)
 		}
 		start := time.Now()
 		response, err := client.Claim(ctx, offer)
@@ -66,18 +104,69 @@ func (a *Agent) poll(ctx context.Context, client pb.GridServiceClient, session s
 }
 
 func (a *Agent) runAttempt(parent context.Context, client pb.GridServiceClient, task *pb.Assignment, start time.Time, log *slog.Logger) error {
-	if uuid.Validate(task.TaskId) != nil || uuid.Validate(task.LeaseId) != nil || uuid.Validate(task.AttemptId) != nil ||
+	if len(task.ProtoReflect().GetUnknown()) != 0 || uuid.Validate(task.TaskId) != nil || uuid.Validate(task.LeaseId) != nil || uuid.Validate(task.AttemptId) != nil ||
 		task.FencingToken == 0 || task.FencingToken > 10 || task.LeaseSeconds < 5 || task.LeaseSeconds > 3600 {
 		return status.Error(codes.InvalidArgument, "unsupported assignment")
 	}
 	var err error
 	part := workload.Partition{Adapter: task.Adapter, Input: task.InputKey, Operation: task.OperationConfig}
+	var prefix *checkpoint.Simulation
+	if p := task.Simulation; p != nil {
+		prefix = &checkpoint.Simulation{Version: p.Version, Samples: p.Samples, Hits: p.Hits}
+		if part.Adapter != sciencejob.Name || task.FencingToken < 2 || len(p.ProtoReflect().GetUnknown()) != 0 || a.Scientific == nil || !a.Scientific.Approval.Compatible(*prefix) {
+			return status.Error(codes.PermissionDenied, "invalid simulation prefix")
+		}
+	}
+	if part.Adapter == sciencejob.Name {
+		if task.BatchPlan != nil || a.Scientific == nil || !a.Scientific.Approval.Valid() || !a.Scientific.Approval.Allows(a.Offer.WorkerID) || !a.Scientific.Approval.Placement.Local() ||
+			a.Scientific.Approval.RAM > int(a.Offer.MemoryMiB) || a.Offer.CPU < 1 || task.ProjectSha256 != a.Scientific.Approval.ID() ||
+			!bytes.Equal(part.Operation, a.Scientific.Approval.Bytes()) || part.Input != task.ProjectSha256 {
+			return status.Error(codes.PermissionDenied, "scientific invocation outside local approval")
+		}
+	} else if part.Adapter == videojob.Name {
+		if task.BatchPlan != nil || a.Video == nil || !a.Video.Approval.Valid() || !a.Video.Approval.Allows(a.Offer.WorkerID) || !a.Video.Approval.Placement.Local() || a.Video.Approval.RAM > int(a.Offer.MemoryMiB) ||
+			task.ProjectSha256 != a.Video.Approval.ID() || !bytes.Equal(part.Operation, a.Video.Approval.Bytes()) || part.Input != a.Video.Approval.Input {
+			return status.Error(codes.PermissionDenied, "video outside local approval")
+		}
+	} else if part.Adapter == buildjob.Name {
+		if task.BatchPlan != nil || a.Build == nil || !a.Build.Approval.Valid() || !a.Build.Approval.Allows(a.Offer.WorkerID) || !a.Build.Approval.Placement.Local() ||
+			a.Build.Approval.RAM > int(a.Offer.MemoryMiB) || task.ProjectSha256 != a.Build.Approval.ID() ||
+			!bytes.Equal(part.Operation, a.Build.Approval.Bytes()) || part.Input != a.Build.Approval.Package {
+			return status.Error(codes.PermissionDenied, "build outside local approval")
+		}
+	} else if part.Adapter == javajob.Name {
+		if task.BatchPlan != nil || a.Java == nil || !a.Java.Approval.Allows(a.Offer.WorkerID) || !a.Java.Approval.Placement.Local() ||
+			a.Java.Approval.RAM > int(a.Offer.MemoryMiB) || task.ProjectSha256 != a.Java.Approval.ID() ||
+			!bytes.Equal(part.Operation, a.Java.Approval.Bytes()) || part.Input != a.Java.Approval.Package {
+			return status.Error(codes.PermissionDenied, "Java invocation outside local approval")
+		}
+	} else if nativejob.Supports(part.Adapter) {
+		if task.BatchPlan != nil || a.Native == nil || !a.Native.Approval.Allows(a.Offer.WorkerID) || !a.Native.Approval.Placement.Local() ||
+			part.Adapter != a.Native.Approval.Adapter || a.Native.Approval.RAM > int(a.Offer.MemoryMiB) ||
+			task.ProjectSha256 != a.Native.Approval.ID() || !bytes.Equal(part.Operation, a.Native.Approval.Bytes()) ||
+			part.Input != a.Native.Approval.Package {
+			return status.Error(codes.PermissionDenied, "native invocation outside local approval")
+		}
+	} else if part.Adapter == pythonjob.Name {
+		if task.BatchPlan != nil || a.Python == nil || !a.Python.Approval.Allows(a.Offer.WorkerID) || !a.Python.Approval.Placement.Local() ||
+			a.Python.Approval.RAM > int(a.Offer.MemoryMiB) || task.ProjectSha256 != a.Python.Approval.ID() ||
+			!bytes.Equal(part.Operation, a.Python.Approval.Bytes()) || part.Input != a.Python.Approval.Input {
+			return status.Error(codes.PermissionDenied, "Python invocation outside local approval")
+		}
+	} else if (part.Adapter == project.Runtime && !a.projectReady()) || !a.Project.Authorize(a.Offer.WorkerID, part.Adapter, task.ProjectSha256, part.Operation) {
+		return status.Error(codes.PermissionDenied, "assignment outside local project approval")
+	}
+	if part.Adapter == project.Runtime {
+		part.Adapter = predefined.Name
+	}
 	operation := part.Adapter
 	switch part.Adapter {
 	case dataset.Name:
 		if _, err = (dataset.Lines{}).Plan([]string{task.InputKey}); err != nil || part.Operation != nil {
 			return status.Error(codes.InvalidArgument, "invalid assignment input")
 		}
+	case pythonjob.Name, nativejob.C, nativejob.CPP, javajob.Name, buildjob.Name, videojob.Name, sciencejob.Name:
+		// The invocation matched the local approval above.
 	case predefined.Name:
 		cfg, decodeErr := predefined.Decode(part.Operation)
 		if decodeErr != nil {
@@ -119,6 +208,20 @@ func (a *Agent) runAttempt(parent context.Context, client pb.GridServiceClient, 
 		}
 		monitored <- nil
 	}()
+	finishEvents := func() {}
+	runtimeJob := task.ProjectSha256 != "" && task.Adapter != project.Runtime
+	stage := func(ctx context.Context, name string) error {
+		_, err := client.Report(ctx, &pb.ReportRequest{TaskId: task.TaskId, LeaseId: task.LeaseId, AttemptId: task.AttemptId, FencingToken: task.FencingToken, Outcome: &pb.ReportRequest_RuntimeStage{RuntimeStage: name}})
+		return err
+	}
+	if runtimeJob {
+		workCtx = sandbox.WithStageReporter(workCtx, stage)
+		var args []string
+		if part.Adapter == pythonjob.Name {
+			args = a.Python.Approval.Args
+		}
+		workCtx, finishEvents = observeAttempt(workCtx, client, task, args)
+	}
 	var result workload.Result
 	var runErr error
 	// Claim and start both cross the network. Consent can change while
@@ -127,16 +230,64 @@ func (a *Agent) runAttempt(parent context.Context, client pb.GridServiceClient, 
 		runErr = ctx.Err()
 	} else if a.Power.Enabled() && (a.powerState() != powerReady || pauseRequested(a.Power)) {
 		runErr = errPowerYield
-	} else if task.BatchPlan != nil {
-		result, runErr = a.executeBatches(workCtx, client, task, part, log)
-	} else {
-		result, runErr = a.Executor.Execute(workCtx, part, func(dst io.Writer) error { return fetch(workCtx, client, task, dst) })
+	} else if runtimeJob && task.FencingToken > 1 && !a.retryReady(workCtx, task.ProjectSha256) {
+		runErr = sandbox.ErrRuntime
+	} else if runtimeJob {
+		runErr = stage(workCtx, "input")
 	}
+	if runErr == nil {
+		if part.Adapter == sciencejob.Name {
+			var save func(context.Context, checkpoint.Simulation) error
+			if task.RetryAvailable || prefix != nil {
+				save = func(ctx context.Context, p checkpoint.Simulation) error {
+					_, err := client.Report(ctx, &pb.ReportRequest{TaskId: task.TaskId, LeaseId: task.LeaseId, AttemptId: task.AttemptId, FencingToken: task.FencingToken, Outcome: &pb.ReportRequest_Simulation{Simulation: &pb.SimulationCheckpoint{Version: p.Version, Samples: p.Samples, Hits: p.Hits}}})
+					return err
+				}
+			}
+			result.Structured, runErr = a.Scientific.Resume(workCtx, prefix, save)
+		} else if part.Adapter == videojob.Name {
+			runErr = a.processVideo(workCtx, client, task, finishEvents, stage)
+		} else if part.Adapter == javajob.Name {
+			result.Structured, runErr = a.Java.Execute(workCtx)
+		} else if part.Adapter == buildjob.Name {
+			result.Structured, runErr = a.Build.Execute(workCtx)
+			if runErr == nil {
+				select {
+				case a.runtimeChanged <- struct{}{}:
+				default:
+				}
+			}
+		} else if nativejob.Supports(part.Adapter) {
+			result.Structured, runErr = a.Native.Execute(workCtx)
+		} else if part.Adapter == pythonjob.Name {
+			result.Structured, runErr = a.Python.Execute(workCtx, func(dst io.Writer) error { return fetch(workCtx, client, task, dst) })
+		} else if task.BatchPlan != nil {
+			result, runErr = a.executeBatches(workCtx, client, task, part, log)
+		} else {
+			result, runErr = a.Executor.Execute(workCtx, part, func(dst io.Writer) error { return fetch(workCtx, client, task, dst) })
+		}
+	}
+	if runtimeJob && runErr == nil && part.Adapter != videojob.Name {
+		runErr = stage(workCtx, "publish")
+	}
+	if runtimeJob && runErr != nil {
+		select {
+		case a.runtimeChanged <- struct{}{}:
+		default:
+		}
+	}
+	finishEvents()
 	stop()
 	monitorErr := <-monitored
 	if errors.Is(runErr, sandbox.ErrCleanup) || errors.Is(runErr, sandbox.ErrLimits) {
 		log.Error("execution disabled", "error", runErr)
 		return status.Error(codes.InvalidArgument, "local isolation unavailable")
+	}
+	if part.Adapter == videojob.Name && runErr == nil {
+		// CommitVideo already durably committed the output. A concurrent
+		// ownership check may now see a terminal attempt.
+		log.Info("video committed")
+		return nil
 	}
 	if parent.Err() != nil {
 		return parent.Err()
@@ -154,7 +305,19 @@ func (a *Agent) runAttempt(parent context.Context, client pb.GridServiceClient, 
 	if runErr == nil {
 		if task.BatchPlan != nil {
 			reply = batchReport(task, len(task.BatchPlan.Ends), result.Structured)
-		} else if part.Adapter == predefined.Name {
+		} else if part.Adapter == buildjob.Name {
+			// A successful build is a complete immutable stage. Once saved,
+			// controller recovery can finish publication without the worker.
+			report, err := a.Build.Approval.Verify(result.Structured)
+			if err != nil {
+				return err
+			}
+			if report.Artifact != nil {
+				reply.Outcome = &pb.ReportRequest_CheckpointResult{CheckpointResult: result.Structured}
+			} else {
+				reply.Outcome = &pb.ReportRequest_StructuredResult{StructuredResult: result.Structured}
+			}
+		} else if part.Adapter == predefined.Name || part.Adapter == pythonjob.Name || nativejob.Supports(part.Adapter) || part.Adapter == javajob.Name || part.Adapter == sciencejob.Name {
 			reply.Outcome = &pb.ReportRequest_StructuredResult{StructuredResult: result.Structured}
 		} else {
 			reply.Outcome = &pb.ReportRequest_Lines{Lines: result.Value}
@@ -186,7 +349,7 @@ func executionFailure(err error) *pb.Failure {
 	switch {
 	case errors.Is(err, errPowerYield):
 		f.Classification = pb.FailureClass_FAILURE_CLASS_POWER_POLICY
-	case errors.Is(err, workload.ErrInvalid):
+	case errors.Is(err, workload.ErrInvalid), errors.Is(err, sandbox.ErrApproval), errors.Is(err, pythonjob.ErrInvalid), errors.Is(err, nativejob.ErrInvalid), errors.Is(err, javajob.ErrInvalid), errors.Is(err, buildjob.ErrInvalid), errors.Is(err, videojob.ErrInvalid), errors.Is(err, sciencejob.ErrInvalid):
 		f.Classification = pb.FailureClass_FAILURE_CLASS_INVALID_INPUT
 		f.Retryable = false
 	case status.Code(err) == codes.ResourceExhausted:
@@ -217,7 +380,7 @@ func fetch(ctx context.Context, client pb.GridServiceClient, task *pb.Assignment
 			return err
 		}
 		total += len(chunk.Data)
-		if len(chunk.Data) == 0 || total > dataset.MaxBytes {
+		if len(chunk.Data) == 0 || total > dataset.MaxBytes || task.Adapter == pythonjob.Name && total > pythonjob.MaxInput {
 			return workload.ErrInvalid
 		}
 		n, err := dst.Write(chunk.Data)

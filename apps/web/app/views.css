@@ -2,6 +2,32 @@
   grid-template-columns: minmax(285px, 1fr) minmax(0, 2fr);
   align-items: start;
 }
+.runtimeSearch {
+  max-width: min(100%, 240px);
+}
+.digest {
+  min-width: 14rem;
+  white-space: normal;
+}
+.digest code {
+  display: block;
+  max-width: 33ch;
+}
+.panel details summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 520;
+}
+.panel details > * + * {
+  margin-top: 10px;
+}
+.panel input[readonly] {
+  background: var(--surface);
+}
+.badge.ready {
+  color: #16704d;
+  background: #e5f7f0;
+}
 .stack,
 .formBody,
 .dialogBody,
@@ -692,3 +718,17 @@ dialog::backdrop {
     scroll-behavior: auto !important;
   }
 }
+.approvalReview {
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+  overflow-wrap: anywhere;
+}
+.approvalReview summary { cursor: pointer; }
+.approvalReview pre, .formBody details pre {
+  max-height: 18rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  font-size: 12px;
+}
+.approvalReview details > div { padding-block: 10px; }
+.approvalReview details small { display: block; }

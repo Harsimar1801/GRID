@@ -19,16 +19,20 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	GridService_Submit_FullMethodName           = "/grid.v1.GridService/Submit"
-	GridService_Inspect_FullMethodName          = "/grid.v1.GridService/Inspect"
-	GridService_Cancel_FullMethodName           = "/grid.v1.GridService/Cancel"
-	GridService_RegisterWorker_FullMethodName   = "/grid.v1.GridService/RegisterWorker"
-	GridService_UnregisterWorker_FullMethodName = "/grid.v1.GridService/UnregisterWorker"
-	GridService_ReportTelemetry_FullMethodName  = "/grid.v1.GridService/ReportTelemetry"
-	GridService_WorkerStream_FullMethodName     = "/grid.v1.GridService/WorkerStream"
-	GridService_Claim_FullMethodName            = "/grid.v1.GridService/Claim"
-	GridService_Report_FullMethodName           = "/grid.v1.GridService/Report"
-	GridService_FetchInput_FullMethodName       = "/grid.v1.GridService/FetchInput"
+	GridService_ReviewWorkloads_FullMethodName           = "/grid.v1.GridService/ReviewWorkloads"
+	GridService_DownloadReview_FullMethodName            = "/grid.v1.GridService/DownloadReview"
+	GridService_Submit_FullMethodName                    = "/grid.v1.GridService/Submit"
+	GridService_Inspect_FullMethodName                   = "/grid.v1.GridService/Inspect"
+	GridService_Cancel_FullMethodName                    = "/grid.v1.GridService/Cancel"
+	GridService_RegisterWorker_FullMethodName            = "/grid.v1.GridService/RegisterWorker"
+	GridService_UnregisterWorker_FullMethodName          = "/grid.v1.GridService/UnregisterWorker"
+	GridService_ReportRuntimeCapabilities_FullMethodName = "/grid.v1.GridService/ReportRuntimeCapabilities"
+	GridService_ReportTelemetry_FullMethodName           = "/grid.v1.GridService/ReportTelemetry"
+	GridService_WorkerStream_FullMethodName              = "/grid.v1.GridService/WorkerStream"
+	GridService_Claim_FullMethodName                     = "/grid.v1.GridService/Claim"
+	GridService_Report_FullMethodName                    = "/grid.v1.GridService/Report"
+	GridService_FetchInput_FullMethodName                = "/grid.v1.GridService/FetchInput"
+	GridService_CommitVideo_FullMethodName               = "/grid.v1.GridService/CommitVideo"
 )
 
 // GridServiceClient is the client API for GridService service.
@@ -37,16 +41,20 @@ const (
 //
 // FetchInput is a dedicated, lease-scoped data stream.
 type GridServiceClient interface {
+	ReviewWorkloads(ctx context.Context, in *ReviewWorkloadsRequest, opts ...grpc.CallOption) (*ReviewWorkloadsResponse, error)
+	DownloadReview(ctx context.Context, in *DownloadReviewRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DownloadReviewResponse], error)
 	Submit(ctx context.Context, in *SubmitRequest, opts ...grpc.CallOption) (*SubmitResponse, error)
 	Inspect(ctx context.Context, in *InspectRequest, opts ...grpc.CallOption) (*InspectResponse, error)
 	Cancel(ctx context.Context, in *CancelRequest, opts ...grpc.CallOption) (*CancelResponse, error)
 	RegisterWorker(ctx context.Context, in *RegisterWorkerRequest, opts ...grpc.CallOption) (*RegisterWorkerResponse, error)
 	UnregisterWorker(ctx context.Context, in *UnregisterWorkerRequest, opts ...grpc.CallOption) (*UnregisterWorkerResponse, error)
+	ReportRuntimeCapabilities(ctx context.Context, in *ReportRuntimeCapabilitiesRequest, opts ...grpc.CallOption) (*ReportRuntimeCapabilitiesResponse, error)
 	ReportTelemetry(ctx context.Context, in *ReportTelemetryRequest, opts ...grpc.CallOption) (*ReportTelemetryResponse, error)
 	WorkerStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[WorkerStreamRequest, WorkerStreamResponse], error)
 	Claim(ctx context.Context, in *ClaimRequest, opts ...grpc.CallOption) (*ClaimResponse, error)
 	Report(ctx context.Context, in *ReportRequest, opts ...grpc.CallOption) (*ReportResponse, error)
 	FetchInput(ctx context.Context, in *FetchInputRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[FetchInputResponse], error)
+	CommitVideo(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[CommitVideoRequest, CommitVideoResponse], error)
 }
 
 type gridServiceClient struct {
@@ -56,6 +64,35 @@ type gridServiceClient struct {
 func NewGridServiceClient(cc grpc.ClientConnInterface) GridServiceClient {
 	return &gridServiceClient{cc}
 }
+
+func (c *gridServiceClient) ReviewWorkloads(ctx context.Context, in *ReviewWorkloadsRequest, opts ...grpc.CallOption) (*ReviewWorkloadsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReviewWorkloadsResponse)
+	err := c.cc.Invoke(ctx, GridService_ReviewWorkloads_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *gridServiceClient) DownloadReview(ctx context.Context, in *DownloadReviewRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DownloadReviewResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &GridService_ServiceDesc.Streams[0], GridService_DownloadReview_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[DownloadReviewRequest, DownloadReviewResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type GridService_DownloadReviewClient = grpc.ServerStreamingClient[DownloadReviewResponse]
 
 func (c *gridServiceClient) Submit(ctx context.Context, in *SubmitRequest, opts ...grpc.CallOption) (*SubmitResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -107,6 +144,16 @@ func (c *gridServiceClient) UnregisterWorker(ctx context.Context, in *Unregister
 	return out, nil
 }
 
+func (c *gridServiceClient) ReportRuntimeCapabilities(ctx context.Context, in *ReportRuntimeCapabilitiesRequest, opts ...grpc.CallOption) (*ReportRuntimeCapabilitiesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ReportRuntimeCapabilitiesResponse)
+	err := c.cc.Invoke(ctx, GridService_ReportRuntimeCapabilities_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *gridServiceClient) ReportTelemetry(ctx context.Context, in *ReportTelemetryRequest, opts ...grpc.CallOption) (*ReportTelemetryResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ReportTelemetryResponse)
@@ -119,7 +166,7 @@ func (c *gridServiceClient) ReportTelemetry(ctx context.Context, in *ReportTelem
 
 func (c *gridServiceClient) WorkerStream(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[WorkerStreamRequest, WorkerStreamResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &GridService_ServiceDesc.Streams[0], GridService_WorkerStream_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &GridService_ServiceDesc.Streams[1], GridService_WorkerStream_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +199,7 @@ func (c *gridServiceClient) Report(ctx context.Context, in *ReportRequest, opts 
 
 func (c *gridServiceClient) FetchInput(ctx context.Context, in *FetchInputRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[FetchInputResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &GridService_ServiceDesc.Streams[1], GridService_FetchInput_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &GridService_ServiceDesc.Streams[2], GridService_FetchInput_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -169,22 +216,39 @@ func (c *gridServiceClient) FetchInput(ctx context.Context, in *FetchInputReques
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type GridService_FetchInputClient = grpc.ServerStreamingClient[FetchInputResponse]
 
+func (c *gridServiceClient) CommitVideo(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[CommitVideoRequest, CommitVideoResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &GridService_ServiceDesc.Streams[3], GridService_CommitVideo_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[CommitVideoRequest, CommitVideoResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type GridService_CommitVideoClient = grpc.ClientStreamingClient[CommitVideoRequest, CommitVideoResponse]
+
 // GridServiceServer is the server API for GridService service.
 // All implementations must embed UnimplementedGridServiceServer
 // for forward compatibility.
 //
 // FetchInput is a dedicated, lease-scoped data stream.
 type GridServiceServer interface {
+	ReviewWorkloads(context.Context, *ReviewWorkloadsRequest) (*ReviewWorkloadsResponse, error)
+	DownloadReview(*DownloadReviewRequest, grpc.ServerStreamingServer[DownloadReviewResponse]) error
 	Submit(context.Context, *SubmitRequest) (*SubmitResponse, error)
 	Inspect(context.Context, *InspectRequest) (*InspectResponse, error)
 	Cancel(context.Context, *CancelRequest) (*CancelResponse, error)
 	RegisterWorker(context.Context, *RegisterWorkerRequest) (*RegisterWorkerResponse, error)
 	UnregisterWorker(context.Context, *UnregisterWorkerRequest) (*UnregisterWorkerResponse, error)
+	ReportRuntimeCapabilities(context.Context, *ReportRuntimeCapabilitiesRequest) (*ReportRuntimeCapabilitiesResponse, error)
 	ReportTelemetry(context.Context, *ReportTelemetryRequest) (*ReportTelemetryResponse, error)
 	WorkerStream(grpc.BidiStreamingServer[WorkerStreamRequest, WorkerStreamResponse]) error
 	Claim(context.Context, *ClaimRequest) (*ClaimResponse, error)
 	Report(context.Context, *ReportRequest) (*ReportResponse, error)
 	FetchInput(*FetchInputRequest, grpc.ServerStreamingServer[FetchInputResponse]) error
+	CommitVideo(grpc.ClientStreamingServer[CommitVideoRequest, CommitVideoResponse]) error
 	mustEmbedUnimplementedGridServiceServer()
 }
 
@@ -195,6 +259,12 @@ type GridServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedGridServiceServer struct{}
 
+func (UnimplementedGridServiceServer) ReviewWorkloads(context.Context, *ReviewWorkloadsRequest) (*ReviewWorkloadsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReviewWorkloads not implemented")
+}
+func (UnimplementedGridServiceServer) DownloadReview(*DownloadReviewRequest, grpc.ServerStreamingServer[DownloadReviewResponse]) error {
+	return status.Error(codes.Unimplemented, "method DownloadReview not implemented")
+}
 func (UnimplementedGridServiceServer) Submit(context.Context, *SubmitRequest) (*SubmitResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Submit not implemented")
 }
@@ -210,6 +280,9 @@ func (UnimplementedGridServiceServer) RegisterWorker(context.Context, *RegisterW
 func (UnimplementedGridServiceServer) UnregisterWorker(context.Context, *UnregisterWorkerRequest) (*UnregisterWorkerResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method UnregisterWorker not implemented")
 }
+func (UnimplementedGridServiceServer) ReportRuntimeCapabilities(context.Context, *ReportRuntimeCapabilitiesRequest) (*ReportRuntimeCapabilitiesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ReportRuntimeCapabilities not implemented")
+}
 func (UnimplementedGridServiceServer) ReportTelemetry(context.Context, *ReportTelemetryRequest) (*ReportTelemetryResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReportTelemetry not implemented")
 }
@@ -224,6 +297,9 @@ func (UnimplementedGridServiceServer) Report(context.Context, *ReportRequest) (*
 }
 func (UnimplementedGridServiceServer) FetchInput(*FetchInputRequest, grpc.ServerStreamingServer[FetchInputResponse]) error {
 	return status.Error(codes.Unimplemented, "method FetchInput not implemented")
+}
+func (UnimplementedGridServiceServer) CommitVideo(grpc.ClientStreamingServer[CommitVideoRequest, CommitVideoResponse]) error {
+	return status.Error(codes.Unimplemented, "method CommitVideo not implemented")
 }
 func (UnimplementedGridServiceServer) mustEmbedUnimplementedGridServiceServer() {}
 func (UnimplementedGridServiceServer) testEmbeddedByValue()                     {}
@@ -245,6 +321,35 @@ func RegisterGridServiceServer(s grpc.ServiceRegistrar, srv GridServiceServer) {
 	}
 	s.RegisterService(&GridService_ServiceDesc, srv)
 }
+
+func _GridService_ReviewWorkloads_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReviewWorkloadsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GridServiceServer).ReviewWorkloads(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GridService_ReviewWorkloads_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GridServiceServer).ReviewWorkloads(ctx, req.(*ReviewWorkloadsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _GridService_DownloadReview_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(DownloadReviewRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(GridServiceServer).DownloadReview(m, &grpc.GenericServerStream[DownloadReviewRequest, DownloadReviewResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type GridService_DownloadReviewServer = grpc.ServerStreamingServer[DownloadReviewResponse]
 
 func _GridService_Submit_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SubmitRequest)
@@ -336,6 +441,24 @@ func _GridService_UnregisterWorker_Handler(srv interface{}, ctx context.Context,
 	return interceptor(ctx, in, info, handler)
 }
 
+func _GridService_ReportRuntimeCapabilities_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReportRuntimeCapabilitiesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(GridServiceServer).ReportRuntimeCapabilities(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: GridService_ReportRuntimeCapabilities_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(GridServiceServer).ReportRuntimeCapabilities(ctx, req.(*ReportRuntimeCapabilitiesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _GridService_ReportTelemetry_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ReportTelemetryRequest)
 	if err := dec(in); err != nil {
@@ -408,6 +531,13 @@ func _GridService_FetchInput_Handler(srv interface{}, stream grpc.ServerStream) 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type GridService_FetchInputServer = grpc.ServerStreamingServer[FetchInputResponse]
 
+func _GridService_CommitVideo_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(GridServiceServer).CommitVideo(&grpc.GenericServerStream[CommitVideoRequest, CommitVideoResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type GridService_CommitVideoServer = grpc.ClientStreamingServer[CommitVideoRequest, CommitVideoResponse]
+
 // GridService_ServiceDesc is the grpc.ServiceDesc for GridService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -415,6 +545,10 @@ var GridService_ServiceDesc = grpc.ServiceDesc{
 	ServiceName: "grid.v1.GridService",
 	HandlerType: (*GridServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
+		{
+			MethodName: "ReviewWorkloads",
+			Handler:    _GridService_ReviewWorkloads_Handler,
+		},
 		{
 			MethodName: "Submit",
 			Handler:    _GridService_Submit_Handler,
@@ -436,6 +570,10 @@ var GridService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _GridService_UnregisterWorker_Handler,
 		},
 		{
+			MethodName: "ReportRuntimeCapabilities",
+			Handler:    _GridService_ReportRuntimeCapabilities_Handler,
+		},
+		{
 			MethodName: "ReportTelemetry",
 			Handler:    _GridService_ReportTelemetry_Handler,
 		},
@@ -450,6 +588,11 @@ var GridService_ServiceDesc = grpc.ServiceDesc{
 	},
 	Streams: []grpc.StreamDesc{
 		{
+			StreamName:    "DownloadReview",
+			Handler:       _GridService_DownloadReview_Handler,
+			ServerStreams: true,
+		},
+		{
 			StreamName:    "WorkerStream",
 			Handler:       _GridService_WorkerStream_Handler,
 			ServerStreams: true,
@@ -459,6 +602,11 @@ var GridService_ServiceDesc = grpc.ServiceDesc{
 			StreamName:    "FetchInput",
 			Handler:       _GridService_FetchInput_Handler,
 			ServerStreams: true,
+		},
+		{
+			StreamName:    "CommitVideo",
+			Handler:       _GridService_CommitVideo_Handler,
+			ClientStreams: true,
 		},
 	},
 	Metadata: "grid/v1/grid.proto",

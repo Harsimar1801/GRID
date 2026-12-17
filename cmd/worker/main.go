@@ -24,7 +24,11 @@ func main() {
 		}
 		return
 	}
-	c, err := config.Load("worker")
+	role := "worker"
+	if len(os.Args) > 1 && os.Args[1] == "runtime" {
+		role = "runtime"
+	}
+	c, err := config.Load(role)
 	if err != nil {
 		slog.Error("configuration", "error", err)
 		os.Exit(1)
@@ -32,12 +36,14 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	switch {
+	case role == "runtime":
+		err = runtimeCommand(ctx, c, os.Args[2:])
 	case len(os.Args) == 2 && os.Args[1] == "--cleanup":
 		err = cleanup(ctx, c)
 	case len(os.Args) == 1:
 		err = run(ctx, c)
 	default:
-		err = fmt.Errorf("usage: worker [--desktop|--cleanup]")
+		err = fmt.Errorf("usage: worker [--desktop|--cleanup|runtime]")
 	}
 	if err != nil {
 		slog.Error("worker startup failed", "error", err)
@@ -82,8 +88,35 @@ func runAgent(ctx context.Context, c config.Config, enrolled func()) error {
 	if storagePath == "" {
 		storagePath = "."
 	}
-	agent := worker.Agent{OnRegistered: enrolled, Connection: conn, Offer: c.Offer, MaxConcurrentTasks: c.MaxConcurrentTasks,
-		Hardware: hardware.New(storagePath), TelemetryInterval: c.TelemetryInterval, Power: c.Power}
+	sampler := hardware.New(storagePath)
+	sampler.HideGPU = c.HideGPU
+	agent := worker.Agent{Project: c.Project, OnRegistered: enrolled, Connection: conn, Offer: c.Offer, MaxConcurrentTasks: c.MaxConcurrentTasks,
+		Hardware: sampler, TelemetryInterval: c.TelemetryInterval, Power: c.Power}
+	if len(c.RuntimeProfiles.Profiles()) > 0 {
+		cache, err := sandbox.NewRuntimeCache(c.WorkerStateDir, c.RuntimeProfiles, c.RuntimeCacheBytes)
+		if err != nil {
+			return err
+		}
+		agent.RuntimeInventory = cache.Discover
+		if c.ScientificApproval != nil {
+			agent.Scientific = &sandbox.Scientific{Cache: cache, Approval: c.ScientificApproval}
+		}
+		if c.VideoApproval != nil {
+			agent.Video = &sandbox.Video{Cache: cache, Approval: c.VideoApproval}
+		}
+		if c.BuildApproval != nil {
+			agent.Build = &sandbox.Build{Cache: cache, Approval: c.BuildApproval, Bundle: c.BuildBundle}
+		}
+		if c.JavaApproval != nil {
+			agent.Java = &sandbox.Java{Cache: cache, Approval: c.JavaApproval, Bundle: c.JavaBundle}
+		}
+		if c.NativeApproval != nil {
+			agent.Native = &sandbox.Native{Cache: cache, Approval: c.NativeApproval, Bundle: c.NativeBundle}
+		}
+		if c.PythonApproval != nil {
+			agent.Python = &sandbox.Python{Cache: cache, Approval: c.PythonApproval, Bundle: c.PythonBundle}
+		}
+	}
 	if c.ExecutionImageID != "" {
 		executor, err := sandbox.NewProfile(ctx, c.ExecutionImageID, c.Offer.CPU, c.Offer.MemoryMiB, c.MaxConcurrentTasks, c.WorkerStateDir, c.Offer.WorkerID)
 		if err != nil {

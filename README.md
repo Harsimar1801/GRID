@@ -1,12 +1,22 @@
 # GRID
 
-For the opt-in private network trial, follow the [physical cluster setup](docs/PHYSICAL_CLUSTER_SETUP.md) and [demo guide](docs/DEMO_GUIDE.md).
-
 **Elastic Distributed Computing Engine with Adaptive Resource Scheduling and Fault-Tolerant Execution Recovery**
 
 GRID pools CPU time from consenting personal computers. Prototype 1 runs predefined CSV, JSON Lines, text and image operations in isolated worker containers. PostgreSQL commits one result per partition and retries abandoned work. See the [workload API](docs/WORKLOADS.md).
 
-Read [project state](docs/PROJECT_STATE.md), [controller API](docs/CONTROLLER_API.md), [architecture](docs/ARCHITECTURE.md) and [roadmap](docs/ROADMAP.md) for the tested scope. Agents must follow [AGENTS.md](AGENTS.md).
+Prototype 2 adds opt-in private execution for reviewed Python, C/C++, Java, offline builds, FFmpeg and numerical workloads. The controller and each participating owner approve matching invocations and pinned images. General-purpose participation starts disabled. The current review covers local execution. Physical multi-computer verification remains pending for both prototypes. [Release review](docs/PROTOTYPE_2_RELEASE_NOTES.md) · [Security audit](docs/PROTOTYPE_2_SECURITY_AUDIT.md)
+
+| Goal | Start here |
+| --- | --- |
+| Install without a development checkout | [Windows x64 controller and worker installers](docs/WINDOWS_DISTRIBUTION.md) |
+| Run a local dataset job and a Prototype 2 runtime job | [Reproducible demonstration](docs/PROTOTYPE_2_DEMO.md) |
+| Prepare an image, request permission and start approved work | [Graphical approval guide](docs/RUNTIME_APPROVALS.md) |
+| Try a different reviewed runtime | [Example workloads](examples/README.md) · [Runtime setup](docs/RUNTIME_PROFILES.md) |
+| Install workers and run a private LAN trial | [Physical cluster setup](docs/PHYSICAL_CLUSTER_SETUP.md) · [Prototype 1 trial guide](docs/DEMO_GUIDE.md) |
+| Use the command line or diagnose a failure | [CLI](docs/CLI.md) · [Troubleshooting](docs/PROTOTYPE_2_TROUBLESHOOTING.md) |
+| Review design and results | [Architecture](docs/ARCHITECTURE.md) · [Benchmark evidence](docs/BENCHMARK_RESULTS.md) · [Project state](docs/PROJECT_STATE.md) |
+
+Agents must follow [AGENTS.md](AGENTS.md). Prototype 3 is a separate [roadmap proposal](docs/PROTOTYPE_3_ROADMAP.md).
 
 ## Private Wi-Fi setup on Windows
 
@@ -137,6 +147,8 @@ Use a drain threshold greater than or equal to the minimum when both are set. Wi
 
 ## Controller operations
 
+The [GRID CLI](docs/CLI.md) supports saved profiles, authenticated cluster and workload commands, live log replay and verified artifact downloads. Build it with `go build ./cmd/grid`.
+
 The controller defaults to estimated completion time scheduling. Configure the strategy, fairness window and resource weights using the [scheduler guide](docs/SCHEDULING.md).
 
 Use `GET /healthz` for process liveness and `GET /readyz` for current PostgreSQL readiness. Both are available without credentials on the local HTTP listener. Operator routes under `/v1/` require the shared bearer token. See the [API reference](docs/CONTROLLER_API.md) for job submission, inspection, task details, cancellation and the cluster registry.
@@ -159,6 +171,8 @@ npm run dev
 ```
 
 Open [the local console](http://127.0.0.1:3000). Use Settings to enter the operator token from `.grid/operator.token`. Operator views read live cluster data, and managed submissions require configured object storage. A compatible opted-in worker with the pinned image executes submitted work. See [console data and measurements](docs/adr/0021-computing-console.md). `npm run build` exports static assets to `apps/web/out`. 
+
+[Install GRID Controller and GRID Worker for Windows without a terminal](docs/WINDOWS_DISTRIBUTION.md). The 0.2.3 private test installers include the dashboard, controller, certificate issuer, worker agent and dataset processor. Workers still need WebView2 and a compatible local Linux Docker engine. Participation starts off.
 
 [GRID Worker for Windows](docs/DESKTOP.md) is a separate Tauri and React application. It manages the bundled Go worker through private pipes. Use `npm run release:desktop` for the installer and mandatory payload checks described in the desktop guide. Enrollment is separate from granting permission to run tasks. Each launch starts with participation off.
 

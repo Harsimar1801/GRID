@@ -16,7 +16,7 @@ func main() {
 		slog.Error("configuration", "error", err)
 		os.Exit(1)
 	}
-	if len(os.Args) > 2 || len(os.Args) == 2 && os.Args[1] != "migrate" && os.Args[1] != "verify-results" {
+	if len(os.Args) > 2 || len(os.Args) == 2 && os.Args[1] != "migrate" && os.Args[1] != "verify-results" && os.Args[1] != "--desktop" {
 		slog.Error("usage: controller [migrate|verify-results]")
 		os.Exit(2)
 	}
@@ -24,6 +24,8 @@ func main() {
 	defer stop()
 	if len(os.Args) == 2 && os.Args[1] == "verify-results" {
 		err = verifyResults(ctx, c.Database)
+	} else if len(os.Args) == 2 && os.Args[1] == "--desktop" {
+		err = desktopController(ctx, c)
 	} else {
 		err = run(ctx, c, len(os.Args) == 2, nil)
 	}

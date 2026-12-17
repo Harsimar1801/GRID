@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 	pb "grid.local/grid/gen/grid/v1"
 	"grid.local/grid/internal/execution"
+	"grid.local/grid/internal/project"
 	"grid.local/grid/internal/sandbox"
 	"grid.local/grid/internal/scheduler"
 	"grid.local/grid/internal/storage"
@@ -30,6 +31,11 @@ import (
 
 func runWorker(t *testing.T, l live, executor worker.Executor, timeout time.Duration) {
 	t.Helper()
+	runApprovedWorker(t, l, executor, timeout, nil)
+}
+
+func runApprovedWorker(t *testing.T, l live, executor worker.Executor, timeout time.Duration, pkg *project.Package) {
+	t.Helper()
 	bundle := issue(t, l.cfg, "isolated", true)
 	conn, err := transport.DialWorker(bundle)
 	if err != nil {
@@ -37,7 +43,7 @@ func runWorker(t *testing.T, l live, executor worker.Executor, timeout time.Dura
 	}
 	t.Cleanup(func() { conn.Close() })
 	ctx, cancel := context.WithCancel(t.Context())
-	agent := worker.Agent{Connection: conn, Offer: scheduler.Offer{WorkerID: "isolated", CPU: 1, MemoryMiB: 64}, MaxConcurrentTasks: 1, Executor: executor, ExecutionTimeout: timeout}
+	agent := worker.Agent{Project: pkg, Connection: conn, Offer: scheduler.Offer{WorkerID: "isolated", CPU: 1, MemoryMiB: 64}, MaxConcurrentTasks: 1, Executor: executor, ExecutionTimeout: timeout}
 	stopped := make(chan struct{})
 	go func() { defer close(stopped); agent.Run(ctx) }()
 	t.Cleanup(func() {

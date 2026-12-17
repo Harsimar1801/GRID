@@ -16,6 +16,9 @@ import (
 	pb "grid.local/grid/gen/grid/v1"
 	"grid.local/grid/internal/execution"
 	"grid.local/grid/internal/hardware"
+	"grid.local/grid/internal/project"
+	"grid.local/grid/internal/runtimeprofile"
+	"grid.local/grid/internal/sandbox"
 	"grid.local/grid/internal/scheduler"
 )
 
@@ -41,7 +44,16 @@ const (
 // Agent owns the participation lifecycle on a single gRPC channel. Run must
 // finish before the caller closes the channel.
 type Agent struct {
-	StageDir string
+	runtimeChanged   chan struct{}
+	RuntimeInventory func(context.Context) runtimeprofile.Snapshot
+	Project          *project.Package
+	Python           *sandbox.Python
+	Native           *sandbox.Native
+	Build            *sandbox.Build
+	Scientific       *sandbox.Scientific
+	Video            *sandbox.Video
+	Java             *sandbox.Java
+	StageDir         string
 	// OnRegistered permits a one-shot enrollment client to stop before streaming.
 	OnRegistered       func()
 	Connection         *grpc.ClientConn

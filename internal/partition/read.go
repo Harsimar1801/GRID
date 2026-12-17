@@ -15,6 +15,8 @@ type RangeSource interface {
 }
 
 type Input struct {
+	Adapter   string
+	Approval  string
 	Key       string
 	DatasetID string
 	Manifest  []byte

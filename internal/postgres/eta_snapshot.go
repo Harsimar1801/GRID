@@ -18,11 +18,11 @@ func etaSnapshot(ctx context.Context, tx pgx.Tx, requested string, poll time.Dur
 	if err := tx.QueryRow(ctx, "SELECT transaction_timestamp()").Scan(&s.Now); err != nil {
 		return s, err
 	}
-	rows, err := tx.Query(ctx, `SELECT j.id,j.state,j.created_at,j.updated_at,j.operation_config,j.batch_checkpoints,j.min_cpu,j.min_ram_mib,
+	rows, err := tx.Query(ctx, `SELECT j.id,j.state,j.project_sha256,j.created_at,j.updated_at,j.operation_config,j.batch_checkpoints,j.min_cpu,j.min_ram_mib,
  coalesce(convert_from(j.operation_config,'UTF8')::json->>'kind',j.adapter),
  coalesce(t.id::text,''),coalesce(t.state::text,''),coalesce(t.input_bytes,a.transfer_bytes,16777216),
  t.input_bytes IS NULL AND a.transfer_bytes IS NULL,coalesce(t.worker_id,''),t.retry_at,t.expires_at,
- coalesce(t.attempts,0),j.max_attempts,j.retry_seconds,coalesce(a.started_at,a.leased_at),a.transfer_seconds,
+ coalesce(t.attempts,0),`+attemptLimit+`,j.retry_seconds,coalesce(a.started_at,a.leased_at),a.transfer_seconds,
  CASE WHEN t.input_manifest ? 'batch_ends' AND t.state NOT IN ('completed','checkpointed') THEN t.input_manifest END,
  coalesce(t.attempt_id::text,''),coalesce(a.restored_bytes,0),coalesce(a.restored_batches,0)
  FROM (SELECT job_id FROM eta_watch UNION SELECT nullif($1,'')::uuid) wanted
@@ -53,7 +53,7 @@ func etaSnapshot(ctx context.Context, tx pgx.Tx, requested string, poll time.Dur
 		var ready, expiry *time.Time
 		var transfer *float64
 		var attempts, limit, delay int
-		if err = rows.Scan(&j.ID, &j.State, &j.Created, &j.Updated, &b.config, &j.Batched, &j.MinCPU, &j.MinRAM, &j.Kind, &b.id, &state, &t.Bytes, &t.Unknown, &t.Owner, &ready, &expiry, &attempts, &limit, &delay, &b.started, &transfer, &b.manifest, &b.attempt, &b.restored, &b.completed); err != nil {
+		if err = rows.Scan(&j.ID, &j.State, &j.ProjectSHA256, &j.Created, &j.Updated, &b.config, &j.Batched, &j.MinCPU, &j.MinRAM, &j.Kind, &b.id, &state, &t.Bytes, &t.Unknown, &t.Owner, &ready, &expiry, &attempts, &limit, &delay, &b.started, &transfer, &b.manifest, &b.attempt, &b.restored, &b.completed); err != nil {
 			return s, err
 		}
 		j.Managed = b.config != nil
@@ -148,7 +148,7 @@ func etaSnapshot(ctx context.Context, tx pgx.Tx, requested string, poll time.Dur
 }
 
 func loadETAWorkers(ctx context.Context, tx pgx.Tx, s *eta.Snapshot, poll time.Duration) error {
-	rows, err := tx.Query(ctx, `SELECT w.id,w.predefined_operations,w.checkpoint_version=$1,
+	rows, err := tx.Query(ctx, `SELECT w.id,w.project_sha256,w.predefined_operations,w.checkpoint_version=$1,
  h.health IN ('SUSPECTED','OFFLINE'),
  h.health NOT IN ('BUSY','ONLINE') OR NOT w.dataset_execution OR
  (h.health<>'BUSY' AND (w.last_poll_at IS NULL OR w.last_poll_at<$2)),
@@ -168,7 +168,7 @@ func loadETAWorkers(ctx context.Context, tx pgx.Tx, s *eta.Snapshot, poll time.D
 	defer rows.Close()
 	for rows.Next() {
 		w := eta.Worker{Profiles: map[string]eta.Profile{}}
-		if err = rows.Scan(&w.ID, &w.Managed, &w.Batches, &w.Unavailable, &w.Stale, &w.Slots, &w.CPU, &w.Overloaded, &w.RAM, &w.Benchmark); err != nil {
+		if err = rows.Scan(&w.ID, &w.ProjectSHA256, &w.Managed, &w.Batches, &w.Unavailable, &w.Stale, &w.Slots, &w.CPU, &w.Overloaded, &w.RAM, &w.Benchmark); err != nil {
 			return err
 		}
 		w.Overloaded = w.Overloaded || w.CPU < .1 || w.RAM < 64

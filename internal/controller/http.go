@@ -88,6 +88,9 @@ func (s *Server) HTTP(token string, serving func() bool) http.Handler {
 	mux.HandleFunc("/jobs", s.Feed)
 
 	ops := http.NewServeMux()
+	ops.HandleFunc("/v1/jobs/{job}/tasks/{task}/artifacts", s.managedArtifacts)
+	ops.HandleFunc("/v1/jobs/{job}/tasks/{task}/artifacts/{entry}", s.managedArtifacts)
+	ops.HandleFunc("/v1/jobs/{job}/tasks/{id}/events", limitedReduction(make(chan struct{}, 32), s.executionEvents))
 	ops.HandleFunc("/v1/console/{section}", s.console)
 	ops.HandleFunc("/v1/cluster", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" {
@@ -120,6 +123,11 @@ func (s *Server) HTTP(token string, serving func() bool) http.Handler {
 		slog.Info("worker drain configured", "worker_id", id, "draining", drain)
 		send(w, 204, nil)
 	})
+	ops.HandleFunc("/v1/workers/{id}/runtimes", s.workerRuntimes)
+	ops.HandleFunc("/v1/runtime-profiles/approve", s.approveProfile)
+	ops.HandleFunc("/v1/runtime-profiles", s.approvedRuntimes)
+	ops.HandleFunc("/v1/project-packages", s.projectPackages)
+	ops.HandleFunc("/v1/project-packages/{digest}", s.projectPackages)
 	ops.HandleFunc("/v1/workers", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" {
 			method(w, "GET")
@@ -129,7 +137,13 @@ func (s *Server) HTTP(token string, serving func() bool) http.Handler {
 		result(w, workers, err)
 	})
 	ops.HandleFunc("/v1/jobs", s.jobs)
+	ops.HandleFunc("/v1/jobs/{id}/workload", s.jobSpecification)
+	ops.HandleFunc("/v1/workload-adapters", s.workloadAdapters)
+	ops.HandleFunc("/v1/approval-requests", s.approvalRequests)
+	ops.HandleFunc("/v1/runtimes", s.runtimes)
+	ops.HandleFunc("/v1/workloads/specifications", s.submitSpecification)
 	if s.Datasets != nil {
+		ops.HandleFunc("/v1/workloads", s.submitWorkload)
 		ops.HandleFunc("/v1/datasets", s.datasets)
 		ops.HandleFunc("/v1/datasets/{id}", s.dataset)
 		ops.HandleFunc("/v1/datasets/{id}/files/{file}", s.datasetFile)
@@ -141,7 +155,9 @@ func (s *Server) HTTP(token string, serving func() bool) http.Handler {
 	slots := make(chan struct{}, 2)
 	ops.HandleFunc("/v1/jobs/{id}/artifact", limitedReduction(slots, s.artifact))
 	ops.HandleFunc("/v1/jobs/{id}/result", limitedReduction(slots, s.globalResult))
+	ops.HandleFunc("/v1/media", s.videoUpload)
 	ops.HandleFunc("/v1/tasks/{id}/result", s.partitionResult)
+	ops.HandleFunc("/v1/tasks/{id}/artifacts/{name}", s.projectArtifact)
 	ops.HandleFunc("/v1/tasks/{id}/checkpoint", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			method(w, http.MethodGet)
@@ -290,11 +306,14 @@ func (s *Server) HTTP(token string, serving func() bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		timeout := 5 * time.Second
-		if r.URL.Path == "/v1/console/events" {
+		if r.URL.Path == "/v1/console/events" || strings.HasPrefix(r.URL.Path, "/v1/jobs/") && strings.HasSuffix(r.URL.Path, "/events") {
 			timeout = 2 * time.Minute
 		}
 		if (r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/jobs/") && (strings.HasSuffix(r.URL.Path, "/artifact") || strings.HasSuffix(r.URL.Path, "/result"))) ||
-			(r.Method == "POST" && r.URL.Path == "/v1/datasets") ||
+			(r.Method == "POST" && (r.URL.Path == "/v1/project-packages" || r.URL.Path == "/v1/media")) ||
+			(r.Method == "GET" && (strings.HasPrefix(r.URL.Path, "/v1/tasks/") || strings.HasPrefix(r.URL.Path, "/v1/jobs/")) && (strings.Contains(r.URL.Path, "/artifacts/") || strings.HasSuffix(r.URL.Path, "/artifacts"))) ||
+			(r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/project-packages/")) ||
+			(r.Method == "POST" && (r.URL.Path == "/v1/datasets" || r.URL.Path == "/v1/workloads" || r.URL.Path == "/v1/workloads/specifications")) ||
 			(strings.HasPrefix(r.URL.Path, "/v1/datasets/") && (strings.Contains(r.URL.Path, "/files/") || strings.HasSuffix(r.URL.Path, "/partitions") || strings.HasSuffix(r.URL.Path, "/jobs") || r.Method == "DELETE")) {
 			timeout = ingest.TransferTimeout
 		}

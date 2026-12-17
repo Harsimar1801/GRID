@@ -1,0 +1,7 @@
+# 0043 · Desktop runtime consent and local execution controls
+
+The desktop worker uses its existing anonymous control pipe and bundled Go sidecar. A fixed command set allows inventory, preparation and cleanup while participation is stopped. Preparing an image requires confirmation with the exact local registry pin. The Go agent checks the pin again and uses its existing cache accounting and Docker sandbox. Preparation uses an image already present in the local engine. No frontend-supplied path, argument list or executable reaches Docker.
+
+Each explicit start allows datasets and at most one optional category. The permission is held for the current session. The Go sidecar only loads that category's fixed local approval and bundle paths. The ordinary identity, private controller, resource, image and isolation checks still apply. Revoke closes the control pipe and stops the agent. Cancel local work checks the displayed task ID before stopping the agent. The controller remains responsible for global cancellation, ownership and retry decisions.
+
+Local snapshots expose selected execution events and numeric usage samples. The desktop retains at most 50 attempt summaries with task ID, operation, start time and outcome. The local system monitor continues to show host CPU and memory usage. GPU inventory is informational and GPU participation is unavailable. No new listener, registry editor, controller credential or shell command bridge is introduced.

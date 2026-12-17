@@ -1,0 +1,11 @@
+# 0047 · Per-user Windows controller distribution
+
+Extends [0045](0045-desktop-invitations.md) and [0046](0046-runtime-reviews.md) for private Windows installations.
+
+The signed-in Windows account owns the profile, application binaries, local Docker engine and controller. The NSIS package requests user-level execution and installs no service. The Windows Forms manager uses fixed actions with the packaged CLI tools and Compose definition. It clears inherited GRID and Compose overrides and checks for a local Docker named pipe before using Compose. Installation never provisions Docker, starts a cluster, opens a firewall rule or shares resources.
+
+Startup reuses the existing profile directory and path-derived Compose project identity. New secrets and a private CA are staged together and published by directory rename. Existing setup is never silently regenerated. Profile access relies on a private Windows account and filesystem permissions. Keep profile paths and installed files inaccessible to other untrusted accounts. The manager, local Docker client and daemon, user environment, Windows account and installed image sources are trusted. Tags in the infrastructure Compose file are versioned and mutable. The installers are unsigned.
+
+The existing controller runs as a child with redirected pipes. EOF requests graceful shutdown. Only the desktop mode serves the exported static console from a rooted directory on 127.0.0.1:3000. The console retains its separate operator credential and local API. Neither the console nor LAN clients get management commands. Invitations use the existing pairing protocol with a bounded private command channel, one pending invitation, five-minute timeout, optional LAN beacon and database-backed credential issue and revocation. The owner's GUI receives the one-use code over the redirected pipe. A local process with account access is already inside this boundary.
+
+The manager stops containers without removing volumes. An abrupt exit can leave dependencies running. Preserve a coordinated offline backup of both durable volumes and the matching private profile before schema upgrades. Existing execution fencing, worker and workload permissions, image verification, and opt-in session start remain unchanged.

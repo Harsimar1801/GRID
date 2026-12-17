@@ -34,7 +34,7 @@ See [console architecture and measurement definitions](adr/0021-computing-consol
 | GET /v1/jobs/{id}/eta/history | Bearer | Up to 100 stored samples after an optional integer cursor |
 | GET /v1/jobs/{id}/recovery | Bearer | Durable recovery history, up to 100 events after an optional event ID |
 | GET /v1/jobs/{id}/tasks | Bearer | All tasks ordered by UUID, including attempts and nullable results |
-| GET /v1/tasks/{id} | Bearer | Current task state and lease expiry without the lease secret |
+| GET /v1/tasks/{id} | Bearer | Current task state, lease expiry and [private runtime stages](RUNTIME_RECOVERY.md) without the lease secret |
 | GET /v1/tasks/{id}/checkpoint | Bearer | Verified partial progress, 204 when none is available |
 | POST /v1/tasks/{id}/cancel | Bearer | 204 for cancellation or a repeat. 409 for a committed or failed task |
 | POST /v1/jobs/{id}/cancel | Bearer | 204 for cancellation or a repeat. 409 for a successful or failed job |

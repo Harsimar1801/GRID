@@ -24,8 +24,12 @@ pub struct Settings {
     ram: u16,
     tasks: u16,
     charging: bool,
+    #[serde(default)]
+    share_gpu: bool,
     minimum: u8,
     drain: u8,
+    #[serde(default)]
+    runtime_cache_mib: u32,
 }
 impl Default for Settings {
     fn default() -> Self {
@@ -36,13 +40,18 @@ impl Default for Settings {
             ram: 512,
             tasks: 1,
             charging: false,
+            share_gpu: false,
             minimum: 0,
             drain: 0,
+            runtime_cache_mib: 0,
         }
     }
 }
 impl Settings {
     fn validate(&self) -> Result<()> {
+        if self.runtime_cache_mib > 65536 {
+            return Err("Set the runtime storage limit between 0 and 65536 MiB.");
+        }
         let (host, port) = self
             .address
             .rsplit_once(':')
@@ -100,6 +109,13 @@ pub struct Manager {
     battery: Value,
     charging: Value,
     task: Value,
+    setup: Value,
+    inventory: Value,
+    inbox: Value,
+    download: Value,
+    gpus: Value,
+    category: String,
+    history: VecDeque<Value>,
     logs: VecDeque<Value>,
     error: String,
     system: System,
@@ -122,6 +138,14 @@ impl Manager {
         let mut system = System::new();
         system.refresh_cpu_all();
         system.refresh_memory();
+        let history = fs::read(dir.join("execution-history.json"))
+            .ok()
+            .filter(|raw| raw.len() <= 65536)
+            .and_then(|raw| serde_json::from_slice::<VecDeque<Value>>(&raw).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .take(50)
+            .collect();
         Ok(Self {
             dir,
             _lock: lock,
@@ -135,6 +159,13 @@ impl Manager {
             battery: Value::Null,
             charging: Value::Null,
             task: Value::Null,
+            setup: json!({}),
+            inventory: Value::Null,
+            inbox: Value::Null,
+            download: Value::Null,
+            gpus: Value::Null,
+            category: String::new(),
+            history,
             logs: VecDeque::new(),
             error: String::new(),
             system,
@@ -164,6 +195,8 @@ impl Manager {
         }
         self.persist(&next)?;
         self.profile = next;
+        self.inbox = Value::Null;
+        self.inventory = Value::Null;
         self.error.clear();
         Ok(())
     }
@@ -175,37 +208,129 @@ impl Manager {
             self.last = Instant::now();
         }
         json!({
-            "settings": self.profile.settings,
-            "worker": self.profile.worker,
-            "bundle": self.dir.join("bundle"),
-            "mode": self.mode,
-            "connection": self.connection,
-            "stopping": self.running && self.pipe.is_none(),
-            "paused": self.paused,
-            "power": self.power,
-            "battery": self.battery,
-            "charging": self.charging,
-            "task": self.task,
-            "logs": self.logs,
-            "error": self.error,
-            "hardware": {
-                "cpu": self.cpu,
-                "cores": self.system.cpus().len(),
-                "model": self.system.cpus().first().map(|x|x.brand()),
-                "used": self.system.used_memory(),
-                "total": self.system.total_memory()
-            }
-        })
+                   "settings": self.profile.settings,
+        "windows":cfg!(windows),"setup":self.setup,"has_bundle":self.dir.join("bundle").exists(),
+                   "worker": self.profile.worker,
+                   "bundle": self.dir.join("bundle"),
+                   "mode": self.mode,
+                   "connection": self.connection,
+                   "stopping": self.running && self.pipe.is_none(),
+                   "paused": self.paused,
+                   "power": self.power,
+                   "battery": self.battery,
+                   "charging": self.charging,
+                   "task": self.task,
+                   "inventory": self.inventory, "inbox": self.inbox, "download": self.download,
+                   "runtime_dir": self.dir.join("runtimes"),
+                   "category": self.category,
+                   "gpus": self.gpus,
+                   "history": self.history,
+                   "logs": self.logs,
+                   "error": self.error,
+                   "hardware": {
+                       "cpu": self.cpu,
+                       "cores": self.system.cpus().len(),
+                       "model": self.system.cpus().first().map(|x|x.brand()),
+                       "used": self.system.used_memory(),
+                       "total": self.system.total_memory()
+                   }
+               })
     }
-    pub fn spawn(&mut self, action: &str, consent: bool) -> Result<Child> {
+    #[cfg(test)]
+    pub fn spawn(
+        &mut self,
+        action: &str,
+        consent: bool,
+        category: &str,
+        kind: &str,
+        image_id: &str,
+    ) -> Result<Child> {
+        self.spawn_request("", action, consent, category, kind, image_id)
+    }
+    pub fn spawn_request(
+        &mut self,
+        code: &str,
+        action: &str,
+        consent: bool,
+        category: &str,
+        kind: &str,
+        image_id: &str,
+    ) -> Result<Child> {
         if self.running || self.quitting {
             return Err("Wait for the worker to stop.");
         }
         self.profile.settings.validate()?;
+        if !category.is_empty()
+            && (action != "start"
+                || !matches!(
+                    category,
+                    "python" | "native" | "java" | "build" | "video" | "scientific"
+                ))
+        {
+            return Err("Select a supported workload category.");
+        }
+        let runtime = action.starts_with("runtime-");
+        let review = self.inbox["requests"].as_array().and_then(|items| {
+            items.iter().find(|r| {
+                r["id"] == kind && r["digest"] == image_id && r["worker"] == self.profile.worker
+            })
+        });
+        let decision = review.is_some_and(|r| match action {
+            "runtime-approve" | "runtime-reject" => r["status"] == "pending",
+            "runtime-revoke" => r["status"] == "approved",
+            "start" => r["status"] == "approved" && r["category"] == category,
+            _ => false,
+        });
+        let setup = action.starts_with("setup-");
+        if code.len() > 26 || (!code.is_empty() && action != "setup-pair") {
+            return Err("Check your invitation code.");
+        }
         match action {
-            "enroll" => (),
+            "setup-pair"
+                if consent
+                    && code.len() == 26
+                    && code.bytes().all(|c| c.is_ascii_alphanumeric())
+                    && self.profile.worker.is_empty() =>
+            {
+                ()
+            }
+            "setup-check" | "setup-login" | "setup-unlogin" | "setup-wsl" | "setup-docker"
+            | "setup-prepare" | "setup-test" | "setup-discover"
+                if consent =>
+            {
+                ()
+            }
+            "enroll" | "runtime-status" => (),
+            "runtime-inbox" if !self.profile.pin.is_empty() => (),
+            "runtime-approve" | "runtime-reject" | "runtime-revoke" if consent && decision => (),
+            "runtime-prepare" | "runtime-clean" | "runtime-admit"
+                if consent
+                    && matches!(
+                        kind,
+                        "python"
+                            | "gcc"
+                            | "clang"
+                            | "java"
+                            | "ffmpeg"
+                            | "scientific"
+                            | "cmake"
+                            | "maven"
+                            | "gradle"
+                            | "go"
+                            | "node"
+                    )
+                    && (action == "runtime-clean"
+                        || (image_id.len() == 71
+                            && image_id.starts_with("sha256:")
+                            && image_id[7..]
+                                .bytes()
+                                .all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f')))) =>
+            {
+                ()
+            }
             "start"
                 if consent
+                    && (kind.is_empty() || decision)
                     && !self.profile.pin.is_empty()
                     && !self.profile.settings.image.is_empty() =>
             {
@@ -213,7 +338,9 @@ impl Manager {
             }
             _ => return Err("Enroll, pin an image and confirm participation first."),
         }
-        self.set_pause(false)?;
+        if !runtime && !setup {
+            self.set_pause(false)?;
+        }
         let binary = std::env::current_exe()
             .map_err(|_| "Cannot locate GRID Worker.")?
             .with_file_name(format!("grid-worker{}", std::env::consts::EXE_SUFFIX));
@@ -251,21 +378,39 @@ impl Manager {
             .spawn()
             .map_err(|_| "Cannot start the bundled GRID agent. Reinstall the application.")?;
         let mut pipe = child.stdin.take().unwrap();
-        let request = json!({"action":action,"consent":consent,"settings":self.profile.settings,"pin":self.profile.pin});
+        let request = json!({"action":action,"code":code,"consent":consent,"settings":self.profile.settings,"pin":self.profile.pin,
+            "category":category,"kind":kind,"imageId":image_id});
         if writeln!(pipe, "{request}").is_err() {
             drop(pipe);
             let _ = child.wait();
             return Err("The worker closed its control pipe.");
         }
+        self.download = Value::Null;
         self.pipe = Some(pipe);
         self.running = true;
         self.mode = action.into();
+        if setup {
+            self.setup["result"] = Value::Null;
+        }
+        self.category = category.into();
+        if runtime {
+            self.inbox = Value::Null;
+            self.inventory = Value::Null;
+        }
         self.connection = "starting".into();
         self.error.clear();
         Ok(child)
     }
     pub fn stop(&mut self) {
         self.pipe.take();
+    }
+    pub fn cancel_task(&mut self, task: &str) -> Result<()> {
+        if self.mode != "start" || task.is_empty() || self.task["id"] != task || self.pipe.is_none()
+        {
+            return Err("That task is no longer active.");
+        }
+        self.stop();
+        Ok(())
     }
     fn set_pause(&mut self, paused: bool) -> Result<()> {
         let path = self.dir.join("paused");
@@ -299,8 +444,12 @@ impl Manager {
             "GRID • Participation off"
         } else if self.paused {
             "GRID • Paused"
+        } else if self.mode.starts_with("setup-") {
+            "GRID • Setup · participation off"
         } else if self.mode == "enroll" {
             "GRID • Enrolling"
+        } else if self.mode.starts_with("runtime-") {
+            "GRID • Managing runtime cache"
         } else {
             "GRID • Participation enabled"
         }
@@ -310,15 +459,39 @@ impl Manager {
             self.error =
                 "Worker exited. Check the controller, certificates and enrollment approval.".into();
         }
+        if success && matches!(self.mode.as_str(), "setup-login" | "setup-unlogin") {
+            self.setup["login"] = json!(self.mode == "setup-login");
+        }
+        self.record_task("Worker exited");
         self.stop();
         self.running = false;
         self.mode.clear();
+        self.category.clear();
         self.connection = "stopped".into();
         self.paused = false;
         self.power.clear();
         self.battery = Value::Null;
         self.charging = Value::Null;
         self.task = Value::Null;
+        self.download = Value::Null;
+    }
+    fn record_task(&mut self, fallback: &str) {
+        if self.task.is_null() {
+            return;
+        }
+        let task = std::mem::take(&mut self.task);
+        self.history.truncate(49);
+        self.history.push_front(json!({
+            "id": task["id"], "operation": task["operation"], "started": task["started"],
+            "outcome": task["outcome"].as_str().unwrap_or(fallback)
+        }));
+        let temp = self.dir.join("execution-history.tmp");
+        if fs::write(&temp, serde_json::to_vec(&self.history).unwrap())
+            .and_then(|_| fs::rename(&temp, self.dir.join("execution-history.json")))
+            .is_err()
+        {
+            self.error = "Could not save local execution history.".into();
+        }
     }
     // Explicit projection only. Never expose raw agent or container output in the webview.
     pub fn observe(&mut self, v: Value) {
@@ -335,7 +508,42 @@ impl Manager {
                 }
                 detail = self.connection.clone()
             }
-            "enrolled" if self.mode == "enroll" => {
+            "setup checks" if self.mode == "setup-check" => {
+                self.setup = json!({"docker":v["docker"],"wsl":v["wsl"],"login":v["login"]});
+                self.gpus = v["gpus"]["devices"].clone();
+                return;
+            }
+            "setup discovered" if self.mode == "setup-discover" => {
+                self.setup["result"] = json!(field("address"));
+                return;
+            }
+            "setup reachable" if self.mode == "setup-test" => {
+                self.setup["result"] = json!("Port reachable. Pair to verify the certificate.");
+                return;
+            }
+            "setup verified" if self.mode == "setup-test" => {
+                self.setup["result"] = json!("Controller TLS verified.");
+                return;
+            }
+            "setup prepared" if self.mode == "setup-prepare" => {
+                let mut settings = self.profile.settings.clone();
+                settings.image = field("image").into();
+                if settings.image.is_empty() || settings.validate().is_err() {
+                    self.error = "Invalid bundled image.".into();
+                    return;
+                }
+                let next = Profile {
+                    settings,
+                    worker: self.profile.worker.clone(),
+                    pin: self.profile.pin.clone(),
+                };
+                match self.persist(&next) {
+                    Ok(()) => self.profile = next,
+                    Err(e) => self.error = e.into(),
+                }
+                return;
+            }
+            "enrolled" if self.mode == "enroll" || self.mode == "setup-pair" => {
                 let next = Profile {
                     settings: self.profile.settings.clone(),
                     worker: field("worker_id").into(),
@@ -347,6 +555,18 @@ impl Manager {
                 }
             }
             "worker telemetry accepted" => {
+                self.gpus = if let Some(gpus) = v["gpus"].as_object() {
+                    json!(gpus
+                        .get("devices")
+                        .and_then(Value::as_array)
+                        .into_iter()
+                        .flatten()
+                        .take(32)
+                        .map(|gpu| json!({"model":gpu["model"],"vendor_id":gpu["vendor_id"]}))
+                        .collect::<Vec<_>>())
+                } else {
+                    Value::Null
+                };
                 self.battery = v["battery"].clone();
                 self.charging = v["charging"].clone();
                 self.power = field("power")
@@ -355,10 +575,33 @@ impl Manager {
                 return;
             }
             "execution started" => {
-                self.task = json!({"id":field("task_id"),"operation":field("operation"),"started":field("time")});
+                self.task = json!({"id":field("task_id"),"attempt":field("attempt_id"),"operation":field("operation"),"started":field("time")});
                 detail = field("operation").into();
             }
-            "execution ended" => self.task = Value::Null,
+            "execution ended" => self.record_task("Ended without a reported outcome"),
+            "execution usage" => {
+                if !self.task.is_null()
+                    && self.task["id"] == field("task_id")
+                    && self.task["attempt"] == field("attempt_id")
+                {
+                    self.task["usage"] = json!({"stage":field("stage"),
+                        "memory_bytes":v["memory_bytes"].as_u64(),"cpu_usec":v["cpu_usec"].as_u64()});
+                }
+                return;
+            }
+            "review inbox" if self.mode.starts_with("runtime-") => {
+                self.inbox = json!({"requests":v["requests"],"arch":field("arch")});
+                self.inventory = v["inventory"].clone();
+                return;
+            }
+            "review download" if self.mode == "start" => {
+                self.download = json!({"bytes":v["bytes"].as_u64(),"total":v["total"].as_u64()});
+                return;
+            }
+            "desktop runtime inventory" if self.mode.starts_with("runtime-") => {
+                self.inventory = v["inventory"].clone();
+                return;
+            }
             "container log" if !self.task.is_null() => detail = field("event").into(),
             "execution reported" => {
                 detail = if v["success"] == true {
@@ -366,7 +609,16 @@ impl Manager {
                 } else {
                     "failed"
                 }
-                .into()
+                .into();
+                if !self.task.is_null() {
+                    self.task["outcome"] = json!(detail);
+                }
+            }
+            "execution cancelled" => {
+                if !self.task.is_null() {
+                    self.task["outcome"] = json!("Cancelled locally");
+                }
+                detail = field("code").into();
             }
             "partition resumed" | "checkpoint published" => {
                 detail = format!("{} batches", v["completed_batches"])
@@ -387,7 +639,6 @@ impl Manager {
                         .into()
             }
             "worker departure unconfirmed"
-            | "execution cancelled"
             | "execution failed"
             | "Docker execution failed"
             | "isolated execution enabled" => detail = field("code").into(),

@@ -128,6 +128,24 @@ export type Decision = {
     features: number[];
     transfer_seconds: number;
     compute_seconds: number;
+    task_seconds: number;
+    runtime?: {
+      profile: string;
+      version: string;
+      architecture: string;
+      image_cached: boolean;
+      cached_project_bytes: number;
+      prepared_dependencies: number;
+      build_cached: boolean;
+      preparation_seconds: number;
+      artifact_seconds: number;
+      estimate_source: string;
+      history_samples: number;
+      reason: string;
+      excluded?: Record<string, number>;
+      required_storage_bytes: number;
+      available_storage_bytes: number;
+    };
     available_cpu: number;
     available_ram_mib: number;
     balance?: { action: string; from?: string };
@@ -404,7 +422,14 @@ export function useRead<T>(
 }
 
 export function useCluster(token: string, job: string) {
-  const { revision, refresh } = useEvents(token);
+  const { revision, refresh: reconcile } = useEvents(token);
+  // Image inventories and static approvals do not change on every lease.
+  // Keep manual refresh immediate without polling the fleet on each event.
+  const [manual, bump] = useState(0);
+  const refresh = useCallback(() => {
+    bump((n) => n + 1);
+    reconcile();
+  }, [reconcile]);
   const snapshot = useRead<Snapshot>(
     token ? "/v1/console/overview" + (job ? "?job=" + job : "") : "",
     token,
@@ -426,6 +451,7 @@ export function useCluster(token: string, job: string) {
   return {
     token,
     refresh,
+    manual,
     revision,
     status,
     data: snapshot.data,

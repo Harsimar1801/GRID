@@ -1,5 +1,7 @@
 # GRID private cluster demonstration
 
+This guide covers Prototype 1 dataset and fault trials. Use the [Prototype 2 demonstration](PROTOTYPE_2_DEMO.md) for a loopback dataset and scientific run through the same controller.
+
 Prepare the controller and worker kits using the [physical setup guide](PHYSICAL_CLUSTER_SETUP.md). Run operator commands from the repository root on the controller. These examples use PowerShell. On Linux use python3 and the corresponding paths from the setup guide.
 
 ## Smoke test and scaling workload

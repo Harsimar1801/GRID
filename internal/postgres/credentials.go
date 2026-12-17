@@ -34,6 +34,9 @@ func (s Store) Revoke(ctx context.Context, id string) error {
 		if tag.RowsAffected() == 0 {
 			return execution.ErrCredential
 		}
+		if _, err = tx.Exec(ctx, `UPDATE workload_reviews SET status='revoked',revoked=clock_timestamp(),payload=NULL WHERE worker_id=$1 AND status IN ('approved','pending')`, id); err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, `UPDATE workers SET unregistered_at=coalesce(unregistered_at,clock_timestamp()) WHERE id=$1`, id)
 		return err
 	})

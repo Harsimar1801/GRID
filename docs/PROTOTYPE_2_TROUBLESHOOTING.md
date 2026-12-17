@@ -1,0 +1,19 @@
+# Prototype 2 troubleshooting
+
+Use the symptom closest to the failure. Keep the worker stopped while changing its owner policy or cache. Capture job, task and worker IDs and omit tokens and keys.
+
+| Symptom | Check | Action |
+| --- | --- | --- |
+| Controller cannot start | `docker compose ps`, listener conflicts, and `docker compose logs --tail 60 postgres` | Wait for database recovery, verify the intended profile and check `GET /readyz`. Retain volumes. [Local installation](../README.md#run-a-local-cluster) |
+| Controller is ready but worker registration fails | Check gRPC address, certificate hostname or IP, CA and public worker ID. Check the ten-minute first-registration window. | Use the correct three-file worker bundle. Revoke and reissue when replacing a credential. [TLS and enrollment](LOCAL_TLS.md) |
+| Remote worker times out | Check that both machines share a private network and the controller binds the intended private IPv4 address. | Use the TLS diagnostic and review firewall rules with the controller owner. The operator HTTP listener stays on loopback. [LAN diagnostics](PHYSICAL_CLUSTER_SETUP.md#diagnose) |
+| Worker connects but submits no claims | Check explicit participation, dataset image pin and Docker Linux mode. Check pause, battery, worker health and resource limits. | Resume only with owner consent. Confirm cgroup v2, seccomp and the configured contribution. [Isolation](ISOLATION.md#troubleshooting) |
+| Runtime profile is missing, mismatched or over budget | Run `go run ./cmd/worker runtime status` with the actual worker's state directory and registry. | Load the reviewed image, compare the full local ID and prepare under the same profile. Set a nonzero budget covering accounted image bytes. [Runtime statuses](RUNTIME_PROFILES.md#cache-behavior-and-diagnostics) |
+| Approved runtime job stays queued | Compare the invocation digest, worker name, architecture, detected runtime version, free RAM and fresh telemetry. Prepared inventory alone grants no job permission. | Check **Runtime registry** and worker capabilities with the operator token. Review both approvals and the local ZIP or dependency evidence. [Scheduling](RUNTIME_SCHEDULING.md) |
+| Upload or submit returns 400, 403 or 422 | Check the artifact kind, exact bundle/file hash, approval ID, category/version and typed fields. | Use the matching tutorial and accepted configuration. Duplicate fields and resource overrides on approved runtime jobs are rejected. [Examples](../examples/README.md) |
+| Task completed without the expected file | Inspect the structured exit code and stage logs. An approved computation can return a failure receipt with no artifact. | Correct the project locally and review a new approval if its content changes. Reuse the same idempotency key only for the exact previous submission. [Monitoring](EXECUTION_MONITORING.md) |
+| Artifact route returns 404, 410, 429 or integrity failure | Verify the job, task and entry ID, retention, quota and object service health. | Use the task's manifest. Keep partial or corrupt files out of the review evidence. [Artifact access and retention](ARTIFACTS.md) |
+| Stop or cancel leaves work visible | Check actual local process state and controller lease expiry. | Use the controller for cluster cancellation. For uncertain Docker cleanup, inspect the stopped profile and use its scoped cleanup before re-preparation. [Recovery](RUNTIME_RECOVERY.md) |
+| CLI cannot read stored credentials | Check selected profile and origin. Linux needs an unlocked Secret Service and `secret-tool`. | Use the approved private credential source and inspect the exit status. [CLI authentication](CLI.md#connect-and-authenticate) |
+
+For a repeatable report, include the affected command, exact error code, OS and Docker engine, selected adapter, relevant IDs and whether the symptom occurred on a local or physical cluster.

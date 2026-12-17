@@ -27,11 +27,14 @@ type work struct {
 	class int
 }
 
-type requirements struct{ class, cpu, ram int }
+type requirements struct {
+	class, cpu, ram int
+	project         string
+}
 
 func (w Worker) accepts(r requirements) bool {
 	class := r.class
-	return !w.Unavailable && !w.Stale && !w.Overloaded && w.CPU >= max(.1, float64(r.cpu)/100) && w.RAM >= r.ram && (class == 0 || w.Managed) && (class < 2 || w.Batches)
+	return (r.project == "" || r.project == w.ProjectSHA256) && !w.Unavailable && !w.Stale && !w.Overloaded && w.CPU >= max(.1, float64(r.cpu)/100) && w.RAM >= r.ram && (class == 0 || w.Managed) && (class < 2 || w.Batches)
 }
 
 // Predict runs a discrete-event simulation. Existing work occupies its
@@ -64,7 +67,7 @@ func (s Snapshot) Predict() []Estimate {
 		if j.Batched {
 			class = 2
 		}
-		r := requirements{class, j.MinCPU, j.MinRAM}
+		r := requirements{class, j.MinCPU, j.MinRAM, j.ProjectSHA256}
 		class = slices.Index(classes, r)
 		if class < 0 {
 			class = len(classes)

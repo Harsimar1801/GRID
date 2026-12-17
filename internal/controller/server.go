@@ -12,25 +12,54 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	pb "grid.local/grid/gen/grid/v1"
+	"grid.local/grid/internal/artifact"
 	"grid.local/grid/internal/checkpoint"
 	"grid.local/grid/internal/eta"
 	"grid.local/grid/internal/execution"
 	"grid.local/grid/internal/ingest"
+	"grid.local/grid/internal/monitor"
 	"grid.local/grid/internal/partition"
+	"grid.local/grid/internal/project"
+	"grid.local/grid/internal/runtimeprofile"
 	"grid.local/grid/internal/scheduler"
+	"grid.local/grid/internal/transport"
 	"grid.local/grid/internal/workload"
+	"grid.local/grid/internal/workload/buildjob"
 	"grid.local/grid/internal/workload/dataset"
+	"grid.local/grid/internal/workload/javajob"
+	"grid.local/grid/internal/workload/nativejob"
 	"grid.local/grid/internal/workload/predefined"
+	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/sciencejob"
+	"grid.local/grid/internal/workload/videojob"
 )
 
 type Repository interface {
 	checkpoint.Recorder
+	ArtifactTask(context.Context, string, string) (artifact.Task, error)
+	ArtifactManifest(context.Context, string, string) (artifact.Manifest, string, error)
+	ReserveArtifacts(context.Context, string, string, []artifact.Entry, int64) (string, error)
+	AbandonArtifacts(context.Context, string) error
+	PublishArtifacts(context.Context, string, string, string, time.Duration) error
+	ArtifactLogs(context.Context, string) ([]byte, error)
+	ExecutionPage(context.Context, string, string, int64) (monitor.Page, error)
 	Console(context.Context, string, string) (json.RawMessage, error)
 	ETA(context.Context, string, time.Duration) (eta.Estimate, error)
 	ETAHistory(context.Context, string, int64) ([]eta.Sample, error)
 	RecordAggregation(context.Context, string, string, time.Duration)
 	Checkpoint(context.Context, string) (*checkpoint.Progress, error)
 	ActiveInput(context.Context, string, string, string, uint32) (partition.Input, error)
+	WorkloadSpecification(context.Context, string) (workload.Specification, error)
+	SaveRuntimeCapabilities(context.Context, string, string, []byte) error
+	RuntimeCapabilities(context.Context, string) (runtimeprofile.Observation, error)
+	RuntimeCounts(context.Context, string, time.Duration) (int, int, error)
+	SubmitProject(context.Context, partition.Manifest, *project.Package, execution.Policy) (string, error)
+	SubmitPython(context.Context, partition.Manifest, *pythonjob.Approval, execution.Policy) (string, error)
+	SubmitNative(context.Context, *nativejob.Approval, execution.Policy) (string, error)
+	SubmitVideo(context.Context, *videojob.Approval, execution.Policy, int64) (string, error)
+	SubmitScientific(context.Context, *sciencejob.Approval, execution.Policy) (string, error)
+	SubmitBuild(context.Context, *buildjob.Approval, execution.Policy) (string, error)
+	SubmitJava(context.Context, *javajob.Approval, execution.Policy) (string, error)
 	SubmitOperation(context.Context, partition.Manifest, []byte, execution.Policy) (string, error)
 	PartitionResult(context.Context, string) ([]byte, error)
 	OperationResults(context.Context, string) (predefined.Config, predefined.Stream, error)
@@ -53,9 +82,21 @@ type Repository interface {
 }
 
 type Server struct {
-	staging  atomic.Int32
-	Changes  Changes
-	Datasets *ingest.Service
+	Reviews            ReviewStore
+	ArtifactQuota      int64
+	ArtifactRetention  time.Duration
+	RuntimeProfiles    runtimeprofile.Registry
+	Project            *project.Package
+	PythonApproval     *pythonjob.Approval
+	NativeApproval     *nativejob.Approval
+	BuildApproval      *buildjob.Approval
+	VideoApproval      *videojob.Approval
+	ScientificApproval *sciencejob.Approval
+	JavaApproval       *javajob.Approval
+	staging            atomic.Int32
+	packageStages      atomic.Int32
+	Changes            Changes
+	Datasets           *ingest.Service
 	pb.UnimplementedGridServiceServer
 	Jobs              Repository
 	Scheduler         scheduler.Scheduler
@@ -98,11 +139,15 @@ func failure(err error) error {
 }
 
 func (s *Server) Submit(ctx context.Context, r *pb.SubmitRequest) (*pb.SubmitResponse, error) {
-	parts, err := s.Adapter.Plan(r.InputKeys)
+	policy := execution.Policy{IdempotencyKey: r.IdempotencyKey, Priority: r.Priority, MaxAttempts: r.MaxAttempts, RetrySeconds: r.RetrySeconds}
+	return s.submitLines(ctx, r.InputKeys, policy)
+}
+
+func (s *Server) submitLines(ctx context.Context, keys []string, policy execution.Policy) (*pb.SubmitResponse, error) {
+	parts, err := s.Adapter.Plan(keys)
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, "invalid dataset keys")
 	}
-	policy := execution.Policy{IdempotencyKey: r.IdempotencyKey, Priority: r.Priority, MaxAttempts: r.MaxAttempts, RetrySeconds: r.RetrySeconds}
 	if !policy.Valid() {
 		return nil, status.Error(codes.InvalidArgument, "invalid task queue policy")
 	}
@@ -145,6 +190,37 @@ func (s *Server) Inspect(ctx context.Context, r *pb.InspectRequest) (*pb.Inspect
 
 func (s *Server) Claim(ctx context.Context, r *pb.ClaimRequest) (*pb.ClaimResponse, error) {
 	offer := scheduler.Offer{WorkerID: r.WorkerId, CPU: r.CpuSlots, MemoryMiB: r.MemoryMib, SessionID: r.SessionId, PredefinedOperations: r.PredefinedOperations, CheckpointVersion: min(r.CheckpointVersion, 65535)}
+	if r.PredefinedOperations && s.Project.Allows(r.WorkerId) && r.ProjectSha256 == s.Project.ID() && transport.PrivateWorker(ctx, r.WorkerId) {
+		offer.ProjectSHA256 = r.ProjectSha256
+	}
+	var g grants
+	if r.ProjectSha256 != "" && offer.ProjectSHA256 == "" {
+		g = s.grants(ctx)
+	}
+	if p := g.PythonApproval; p != nil && r.PredefinedOperations && p.Allows(r.WorkerId) && p.ID() == r.ProjectSha256 && transport.PrivateWorker(ctx, r.WorkerId) {
+		offer.ProjectSHA256 = r.ProjectSha256
+	}
+	if p := g.NativeApproval; p != nil && r.PredefinedOperations && p.Allows(r.WorkerId) &&
+		p.ID() == r.ProjectSha256 && transport.PrivateWorker(ctx, r.WorkerId) {
+		offer.ProjectSHA256 = r.ProjectSha256
+	}
+	if p := g.ScientificApproval; p.Valid() && r.PredefinedOperations && p.Allows(r.WorkerId) && p.ID() == r.ProjectSha256 && transport.PrivateWorker(ctx, r.WorkerId) {
+		offer.ProjectSHA256 = r.ProjectSha256
+	}
+	if p := g.VideoApproval; p.Valid() && r.PredefinedOperations && p.Allows(r.WorkerId) && p.ID() == r.ProjectSha256 && transport.PrivateWorker(ctx, r.WorkerId) {
+		offer.ProjectSHA256 = r.ProjectSha256
+	}
+	if p := g.BuildApproval; p.Valid() && r.PredefinedOperations && p.Allows(r.WorkerId) && p.ID() == r.ProjectSha256 && transport.PrivateWorker(ctx, r.WorkerId) {
+		offer.ProjectSHA256 = r.ProjectSha256
+	}
+	if p := g.JavaApproval; p != nil && r.PredefinedOperations && p.Allows(r.WorkerId) &&
+		p.ID() == r.ProjectSha256 && transport.PrivateWorker(ctx, r.WorkerId) {
+		offer.ProjectSHA256 = r.ProjectSha256
+	}
+	if offer.ProjectSHA256 != "" && g.ids != nil {
+		offer.ReviewID = g.ids[offer.ProjectSHA256]
+		offer.CheckRetirement = offer.ReviewID == ""
+	}
 	if !offer.Valid() {
 		return nil, status.Error(codes.InvalidArgument, "invalid offer")
 	}
@@ -190,7 +266,11 @@ func (s *Server) Claim(ctx context.Context, r *pb.ClaimRequest) (*pb.ClaimRespon
 	if p := l.BatchPlan; p != nil {
 		plan = &pb.BatchPlan{Version: checkpoint.Version, HeaderBytes: p.HeaderBytes, Ends: p.Ends, CompletedBatches: uint32(p.Completed)}
 	}
-	return &pb.ClaimResponse{Assignment: &pb.Assignment{BatchPlan: plan, TaskId: l.TaskID, AttemptId: l.AttemptID, FencingToken: l.FencingToken, LeaseId: l.ID, InputKey: l.Partition.Input, Adapter: l.Partition.Adapter, LeaseSeconds: uint32(s.Scheduler.LeaseSeconds), OperationConfig: l.Partition.Operation, RetryAvailable: l.RetryAvailable}}, nil
+	var simulation *pb.SimulationCheckpoint
+	if p := l.Simulation; p != nil {
+		simulation = &pb.SimulationCheckpoint{Version: p.Version, Samples: p.Samples, Hits: p.Hits}
+	}
+	return &pb.ClaimResponse{Assignment: &pb.Assignment{Simulation: simulation, ProjectSha256: l.ProjectSHA256, BatchPlan: plan, TaskId: l.TaskID, AttemptId: l.AttemptID, FencingToken: l.FencingToken, LeaseId: l.ID, InputKey: l.Partition.Input, Adapter: l.Partition.Adapter, LeaseSeconds: uint32(s.Scheduler.LeaseSeconds), OperationConfig: l.Partition.Operation, RetryAvailable: l.RetryAvailable}}, nil
 }
 
 func (s *Server) Report(ctx context.Context, r *pb.ReportRequest) (*pb.ReportResponse, error) {
@@ -199,6 +279,43 @@ func (s *Server) Report(ctx context.Context, r *pb.ReportRequest) (*pb.ReportRes
 	}
 	rec := checkpoint.Report{AttemptID: r.AttemptId, FencingToken: r.FencingToken, TaskID: r.TaskId, LeaseID: r.LeaseId}
 	switch o := r.Outcome.(type) {
+	case *pb.ReportRequest_RuntimeStage, *pb.ReportRequest_Simulation:
+		principal, ok := transport.Worker(ctx)
+		if !ok || !transport.PrivateWorker(ctx, principal.ID) {
+			return nil, status.Error(codes.PermissionDenied, "private worker required")
+		}
+		if p := r.GetSimulation(); p != nil && len(p.ProtoReflect().GetUnknown()) == 0 {
+			rec.Simulation = &checkpoint.Simulation{Version: p.Version, Samples: p.Samples, Hits: p.Hits}
+		} else if stage := r.GetRuntimeStage(); stage != "" && len(stage) <= 12 {
+			rec.Stage = stage
+		} else {
+			return nil, status.Error(codes.InvalidArgument, "invalid runtime progress")
+		}
+	case *pb.ReportRequest_ExecutionUpdate:
+		principal, ok := transport.Worker(ctx)
+		if !ok || !transport.PrivateWorker(ctx, principal.ID) {
+			return nil, status.Error(codes.PermissionDenied, "private worker required")
+		}
+		batch := o.ExecutionUpdate
+		if batch == nil || len(batch.Samples) > monitor.MaxSamples {
+			return nil, status.Error(codes.InvalidArgument, "invalid observation")
+		}
+		u := &monitor.Update{Sequence: batch.Sequence}
+		for _, p := range batch.Samples {
+			if p == nil {
+				return nil, status.Error(codes.InvalidArgument, "invalid observation")
+			}
+			u.Samples = append(u.Samples, monitor.Sample{Stage: p.Stage, Kind: p.Kind, Text: p.Text, Exit: p.ExitCode, CPU: p.CpuUsec, Memory: p.MemoryBytes, Elapsed: p.ElapsedUsec})
+		}
+		if !u.Valid() {
+			return nil, status.Error(codes.InvalidArgument, "invalid observation")
+		}
+		rec.Monitor = u
+	case *pb.ReportRequest_VideoPercent:
+		if o.VideoPercent < 1 || o.VideoPercent > 99 {
+			return nil, status.Error(codes.InvalidArgument, "invalid video progress")
+		}
+		rec.VideoPercent = int(o.VideoPercent)
 	case *pb.ReportRequest_Batch:
 		b := o.Batch
 		if b == nil || b.Version != checkpoint.Version || b.Ordinal < 1 || b.Ordinal > checkpoint.MaxBatches || len(b.Output) > predefined.MaxResult {
@@ -212,7 +329,14 @@ func (s *Server) Report(ctx context.Context, r *pb.ReportRequest) (*pb.ReportRes
 			rec.Checkpoint = true
 		}
 		if _, err := predefined.ParseResult(raw); err != nil {
-			return nil, status.Error(codes.InvalidArgument, "invalid structured result")
+			_, pyErr := pythonjob.ParseResult(raw)
+			_, nativeErr := nativejob.ParseResult(raw)
+			_, javaErr := javajob.ParseResult(raw)
+			_, buildErr := buildjob.ParseResult(raw)
+			_, scienceErr := sciencejob.ParseResult(raw)
+			if rec.Checkpoint && buildErr != nil || pyErr != nil && nativeErr != nil && javaErr != nil && buildErr != nil && scienceErr != nil {
+				return nil, status.Error(codes.InvalidArgument, "invalid structured result")
+			}
 		}
 		zero := int64(0)
 		rec.Value = &zero
@@ -242,6 +366,9 @@ func (s *Server) Report(ctx context.Context, r *pb.ReportRequest) (*pb.ReportRes
 	}
 	if err := s.Jobs.Record(ctx, rec); err != nil {
 		return nil, failure(err)
+	}
+	if rec.Monitor != nil || rec.Simulation != nil || rec.Stage != "" {
+		return &pb.ReportResponse{}, nil
 	}
 	slog.Info("task report accepted", "task_id", r.TaskId)
 	if rec.Retryable {

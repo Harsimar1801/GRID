@@ -1,6 +1,10 @@
 # Set up a private GRID test cluster
 
+**Pending physical verification.** This kit runs the Prototype 1 dataset trial. For a Prototype 2 runtime review, build the controller and workers from the same source and begin on loopback. Use separate identities and bundles for additional workers. Install approvals separately on the controller and under each worker owner's control. [Prototype 2 demo](PROTOTYPE_2_DEMO.md) · [Release gates](PROTOTYPE_2_RELEASE_NOTES.md)
+
 Use one controller and two or more consenting workers on the same private Wi-Fi or Ethernet segment. The example controller has 192.168.50.10 and the three workers have 192.168.50.21 through 192.168.50.23. Replace these addresses with your private assignments. A DHCP reservation prevents the controller certificate becoming invalid when the lease changes. Use ports 55051 for worker gRPC and 55052 for the controller-local browser or operator API.
+
+For Windows x64 workers use the [terminal-free setup wizard](WINDOWS_WORKER.md). The Python worker requirements below apply to the portable kit. The wizard uses the additional temporary invitation ports documented in its guide.
 
 ## Prerequisites
 

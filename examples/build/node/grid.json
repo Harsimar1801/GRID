@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "runtime": "node",
+  "sources": [
+    "build.js"
+  ],
+  "inputs": [],
+  "dependencies": []
+}

@@ -28,6 +28,7 @@ import {
   enabled,
 } from "./api";
 import { Badge, Empty, KeyValue, Meter, JobLink, Access } from "./ui";
+import { WorkerCapabilities } from "./runtimes";
 
 function Rack({
   main = false,
@@ -641,7 +642,7 @@ export function Workers({ c, focus = "" }: { c: Cluster; focus?: string }) {
                     "Graphics",
                     h?.gpus?.devices
                       ?.map((g) => g.model || g.vendor_id)
-                      .join(", "),
+                      .join(", ") || "Not reported",
                   ],
                   [
                     "Battery",
@@ -685,7 +686,7 @@ export function Workers({ c, focus = "" }: { c: Cluster; focus?: string }) {
                   ],
                   ["Concurrent tasks", h?.limits.concurrent_tasks],
                   [
-                    "Execution",
+                    "Dataset execution",
                     w.dataset_execution
                       ? "Single active slot"
                       : "Telemetry only",
@@ -694,6 +695,7 @@ export function Workers({ c, focus = "" }: { c: Cluster; focus?: string }) {
               />
             </div>
           </section>
+          <WorkerCapabilities c={c} worker={w} />
           <section className="panel">
             <div className="panelHead">
               <h2>Connection history</h2>

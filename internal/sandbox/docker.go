@@ -29,7 +29,7 @@ const imageTag = "grid-lines:v1"
 
 var (
 	ErrRuntime = errors.New("Docker unavailable: install Docker CLI, start the local Linux engine and check local daemon permissions")
-	ErrLimits  = errors.New("Docker isolation unavailable: enable Linux cgroup v2 CPU, RAM, swap and PID limits with seccomp")
+	ErrLimits  = errors.New("Docker isolation unavailable: enable Linux cgroup v2 CPU, RAM, swap and PID limits with built-in seccomp")
 	ErrImage   = errors.New("build grid-lines:v1 locally and set GRID_EXECUTION_IMAGE_ID to its full sha256 image ID")
 	ErrLaunch  = errors.New("container failed: check Docker bind mount access to the worker temporary directory and the trusted image")
 	ErrCleanup = errors.New("container removal unconfirmed: check the local Docker engine and GRID containers before restarting the worker")
@@ -44,6 +44,11 @@ type Docker struct {
 	busy        atomic.Bool
 	blocked     atomic.Bool
 	predefined  bool
+}
+
+// SupportsProject binds the probed sandbox to a locally pinned dependency.
+func (d *Docker) SupportsProject(image string) bool {
+	return d.predefined && image != "" && d.image == image
 }
 
 func (d *Docker) SupportsPredefined() bool { return d.predefined }
@@ -84,16 +89,20 @@ func newDocker(ctx context.Context, id string, cpu, memory uint32, concurrent in
 		return nil, ErrLaunch
 	}
 	defer os.RemoveAll(dir)
-	info, err := d.command(probe, dir, "info", "--format", "{{.OSType}} {{.CgroupVersion}} {{.CPUCfsQuota}} {{.MemoryLimit}} {{.SwapLimit}} {{.PidsLimit}}").Output()
-	if err != nil {
-		return nil, ErrRuntime
+	if err := d.checkLimits(probe, dir); err != nil {
+		return nil, err
 	}
-	if strings.TrimSpace(string(info)) != "linux 2 true true true true" {
-		return nil, ErrLimits
+	tag := imageTag
+	if datasetHash != "" {
+		// Only the release sidecar recognizes its isolated, versioned dataset tag.
+		if pinned, e := d.command(probe, dir, "image", "inspect", "--format", "{{.Id}}", desktopTag()).Output(); e == nil && strings.TrimSpace(string(pinned)) == id {
+			tag = desktopTag()
+		}
 	}
-	local, err := d.command(probe, dir, "image", "inspect", "--format", "{{.Id}}|{{index .Config.Labels \"grid.predefined\"}}", imageTag).Output()
-	localID, version, _ := strings.Cut(strings.TrimSpace(string(local)), "|")
-	if err != nil || localID != id {
+	local, err := d.command(probe, dir, "image", "inspect", "--format", `{{.Id}}|{{index .Config.Labels "grid.predefined"}}|{{.Os}}|{{if index .Config "Volumes"}}volume{{end}}{{range .Config.Env}}{{if ne (index (split . "=") 0) "PATH"}}env{{end}}{{end}}`, tag).Output()
+	localID, metadata, _ := strings.Cut(strings.TrimSpace(string(local)), "|")
+	version, policy, _ := strings.Cut(metadata, "|")
+	if err != nil || localID != id || policy != "linux|" {
 		return nil, ErrImage
 	}
 	if err = d.reconcile(probe, dir); err != nil {
@@ -242,15 +251,12 @@ func (d *Docker) Execute(ctx context.Context, p workload.Partition, stage Stage)
 
 func (d *Docker) createArgs(name, input string, timeout time.Duration, operation string) []string {
 	ram := fmt.Sprintf("%dm", d.memory)
-	args := []string{"create", "--rm", "--pull=never", "--name", name, "--label", "grid.operation=" + operation}
+	args := append(isolationArgs(name, "1", ram, "32"), "--rm", "--label", "grid.operation="+operation)
 	if d.owner != "" {
 		args = append(args, "--label", "grid.owner="+d.owner)
 	}
 	return append(args,
-		"--network=none", "--ipc=none", "--cgroupns=private", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
-		"--user=65532:65532", "--pids-limit=32", "--cpus=1", "--memory="+ram, "--memory-swap="+ram,
-		"--log-driver=none", "--mount", "type=bind,source="+input+",target=/input/data,readonly",
-		"--tmpfs", "/output:rw,noexec,nosuid,nodev,size=1m,mode=0700,uid=65532,gid=65532",
+		"--mount", "type=bind,source="+input+",target=/input/data,readonly",
 		"--env", "GOMAXPROCS=1", "--env", "GRID_TIMEOUT="+timeout.String(),
 		"--env", fmt.Sprintf("GRID_MEMORY_BYTES=%d", int64(d.memory)<<20),
 		"--entrypoint=/grid-lines", d.image)

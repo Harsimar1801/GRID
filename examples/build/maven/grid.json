@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "runtime": "maven",
+  "sources": [
+    "src/main/java/Grid.java"
+  ],
+  "inputs": [],
+  "dependencies": []
+}

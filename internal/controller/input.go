@@ -16,6 +16,7 @@ import (
 	"grid.local/grid/internal/ingest"
 	"grid.local/grid/internal/partition"
 	"grid.local/grid/internal/workload/dataset"
+	"grid.local/grid/internal/workload/videojob"
 )
 
 func (s *Server) FetchInput(r *pb.FetchInputRequest, stream grpc.ServerStreamingServer[pb.FetchInputResponse]) error {
@@ -53,7 +54,18 @@ func (s *Server) FetchInput(r *pb.FetchInputRequest, stream grpc.ServerStreaming
 		}
 		return written, nil
 	})
-	if input.DatasetID != "" {
+	if input.Adapter == videojob.Name {
+		p := s.grants(ctx).VideoApproval
+		if !p.Valid() || !approvedVideoWorker(ctx, p) || input.Approval != p.ID() || input.Key != p.Input {
+			return status.Error(codes.PermissionDenied, "video outside approval")
+		}
+		if s.staging.Add(1) > 8 {
+			s.staging.Add(-1)
+			return unavailable
+		}
+		defer s.staging.Add(-1)
+		err = s.readVideo(ctx, videoSource+input.Key, input.Key, "video.mp4", 0, writer)
+	} else if input.DatasetID != "" {
 		var part partition.Part
 		source, ok := s.Datasets.Objects.(partition.RangeSource)
 		if !ok || json.Unmarshal(input.Manifest, &part) != nil || part.ID != input.Key {

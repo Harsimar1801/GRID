@@ -17,7 +17,15 @@ try {
   const payload = join(scratch, "grid-worker.exe");
   const current = join(scratch, "reference.exe");
   run(process.env.SEVENZIP || "7z", ["e", installer, "grid-worker.exe", "-o"+scratch, "-aos"]);
-  run("go", ["build", "-trimpath", "-o", current, "./cmd/worker"]);
+  const runtime = join(scratch, "grid-lines");
+  const ref = join(scratch, "reference-linux");
+  run(process.env.SEVENZIP || "7z", ["e", installer, "grid-lines", "-o"+scratch, "-aos"]);
+  execFileSync("go", ["build", "-trimpath", "-o", ref, "./cmd/grid-lines"], {
+    cwd: root, env: {...process.env, CGO_ENABLED:"0", GOOS:"linux", GOARCH:"amd64"},
+  });
+  if (sha(runtime) !== sha(ref)) throw Error("Unexpected dataset runtime");
+  run(process.env.GOVULNCHECK || "govulncheck", ["-mode", "binary", runtime]);
+  run("go", ["build", "-trimpath", "-ldflags", "-X=grid.local/grid/internal/sandbox.datasetHash="+sha(runtime), "-o", current, "./cmd/worker"]);
   if (sha(payload) !== sha(current)) throw Error("Stale or unexpected worker in installer");
   run("go", ["version", "-m", payload]);
   run(process.env.GOVULNCHECK || "govulncheck", ["-mode", "binary", payload]);

@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"crypto/sha256"
+	"net"
 	"time"
 
 	"google.golang.org/grpc/codes"
@@ -23,6 +24,21 @@ type identityKey struct{}
 func Worker(ctx context.Context) (Identity, bool) {
 	id, ok := ctx.Value(identityKey{}).(Identity)
 	return id, ok
+}
+
+// PrivateWorker checks the authenticated RPC peer directly, never an
+// address supplied by the caller. This is an additional project restriction.
+func PrivateWorker(ctx context.Context, worker string) bool {
+	id, ok := Worker(ctx)
+	if !ok || id.ID != worker {
+		return false
+	}
+	p, ok := peer.FromContext(ctx)
+	if !ok {
+		return false
+	}
+	addr, ok := p.Addr.(*net.TCPAddr)
+	return ok && addr != nil && (addr.IP.IsLoopback() || (addr.IP.To4() != nil && addr.IP.IsPrivate()))
 }
 
 func authenticated(ctx context.Context) (context.Context, error) {

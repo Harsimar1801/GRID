@@ -1,0 +1,9 @@
+# 0039 · Managed workload artifact publication
+
+Use a task-scoped versioned manifest in PostgreSQL and immutable object keys under `artifacts/v1`. Reserve aggregate bytes under a transaction-scoped advisory lock before any object write. Each staging publication has a unique server-generated key prefix. Losing retries cannot overwrite or delete the winner. Verify full object length and SHA-256 before publishing or serving bytes. The object key remains private to the controller.
+
+For streamed video, publish the manifest and complete the attempt in the existing fenced transaction. A failed transaction leaves inaccessible staging objects for cleanup. For bounded receipts, materialize on the first artifact request after verifying the existing receipt digest. Parent job locks serialize competing publishers. This keeps smaller compute jobs independent of storage at result commit and supports existing jobs without rewriting immutable receipts. Live events are snapshotted when the publication is created.
+
+Authorize every read on the existing operator listener and verify the path's task belongs to the requested job. The compatibility route retains the cluster-wide operator requirement. No worker-supplied key, shared public URL or executable dispatch is introduced. Downloads are attachments. Expiry hides objects before cleanup. A durable tombstone prevents rematerialization. Cleanup holds only the publication row while deleting its unique keys and leaves failed deletions charged to quota.
+
+The managed quota is per database schema, shared by controllers using the same settings. Receipts and legacy media remain outside it. This separates artifact cleanup from task consistency and preserves [ADR 0020](0020-execution-consistency.md). The first verified download waits for a complete temporary-file checksum. See [operator instructions and limits](../ARTIFACTS.md).

@@ -1,5 +1,7 @@
 # Running trusted dataset workloads
 
+The shared [container policy](PROTOTYPE_2_SECURITY.md#container-policy) requires Docker's built-in seccomp profile, rejects declared image volumes and limits writable temporary storage. The runtime verification command is separate from dataset participation.
+
 The worker requires both explicit participation and a local image pin before it claims tasks. Leaving `GRID_EXECUTION_IMAGE_ID` empty enables the previous membership and telemetry behavior for participating workers. A disabled worker exits before contacting Docker or GRID.
 
 ## Build and opt in

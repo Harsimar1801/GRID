@@ -77,7 +77,7 @@ func run(ctx context.Context, c config.Config, migrateOnly bool, started func(en
 	background, stop := context.WithCancel(ctx)
 	defer stop()
 	wake := func() { notify.Publish(background, cache) }
-	srv := &controller.Server{Jobs: store, Adapter: dataset.Lines{}, Scheduler: scheduler.Scheduler{Queue: store, LeaseSeconds: c.LeaseSeconds}, Wake: wake}
+	srv := &controller.Server{Reviews: store, Project: c.Project, PythonApproval: c.PythonApproval, NativeApproval: c.NativeApproval, JavaApproval: c.JavaApproval, BuildApproval: c.BuildApproval, VideoApproval: c.VideoApproval, ScientificApproval: c.ScientificApproval, RuntimeProfiles: c.RuntimeProfiles, Jobs: store, Adapter: dataset.Lines{}, Scheduler: scheduler.Scheduler{Queue: store, LeaseSeconds: c.LeaseSeconds}, Wake: wake}
 	if c.Scheduling.Strategy != "" {
 		if !c.Scheduling.Valid() {
 			return errors.New("invalid scheduling policy")
@@ -91,6 +91,7 @@ func run(ctx context.Context, c config.Config, migrateOnly bool, started func(en
 			return errors.New("invalid dataset object storage configuration")
 		}
 		srv.Datasets = ingest.New(store, objects, c.DatasetMaxFile, c.DatasetQuota)
+		srv.ArtifactQuota, srv.ArtifactRetention = c.ArtifactQuota, c.ArtifactRetention
 	}
 	srv.Draining = background.Done()
 	rpc, err := transport.Server(c)
@@ -140,8 +141,10 @@ func run(ctx context.Context, c config.Config, migrateOnly bool, started func(en
 	wg.Go(func() { errs <- web.Serve(httpListener) })
 	wg.Go(func() { store.ListenConsole(background, cluster.ID, srv.Changes.Publish) })
 	wg.Go(func() { store.MonitorHealth(background) })
+	wg.Go(func() { store.MonitorExecutionRetention(background) })
 	if srv.Datasets != nil {
 		wg.Go(func() { srv.Datasets.MonitorCleanup(background) })
+		wg.Go(func() { store.MonitorArtifacts(background, srv.Datasets.Objects) })
 	}
 	wg.Go(func() { store.MonitorCheckpoints(background, c.CheckpointRetention) })
 	wg.Go(func() { store.MonitorETA(background, srv.PollWindow, refresh) })

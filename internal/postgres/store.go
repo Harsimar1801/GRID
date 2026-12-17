@@ -4,14 +4,17 @@ package postgres
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"grid.local/grid/internal/checkpoint"
 	"grid.local/grid/internal/execution"
+	"grid.local/grid/internal/project"
 	"grid.local/grid/internal/scheduler"
 	"grid.local/grid/internal/workload"
+	"grid.local/grid/internal/workload/sciencejob"
 )
 
 type Store struct{ Pool *pgxpool.Pool }
@@ -45,8 +48,16 @@ func (s Store) SubmitWithPolicy(ctx context.Context, parts []workload.Partition,
 		if err != nil || replay {
 			return err
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO jobs(adapter,priority,max_attempts,retry_seconds,id,min_cpu,min_ram_mib)
- VALUES($1,$2,coalesce(nullif($3::integer,0),3),coalesce(nullif($4::integer,0),1),$5,$6,$7)`, parts[0].Adapter, policy.Priority, policy.MaxAttempts, policy.RetrySeconds, id, max(10, policy.MinCPU), max(64, policy.MinRAM)); err != nil {
+		spec, err := specification(parts[0].Adapter, "", "", keys, workload.ExecutionConfig{}, policy, false)
+		if err != nil {
+			return err
+		}
+		raw, err := json.Marshal(spec)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `INSERT INTO jobs(adapter,priority,max_attempts,retry_seconds,id,min_cpu,min_ram_mib,workload_spec)
+ VALUES($1,$2,coalesce(nullif($3::integer,0),3),coalesce(nullif($4::integer,0),1),$5,$6,$7,$8)`, parts[0].Adapter, policy.Priority, policy.MaxAttempts, policy.RetrySeconds, id, max(10, policy.MinCPU), max(64, policy.MinRAM), raw); err != nil {
 			return err
 		}
 		_, err = tx.Exec(ctx, "INSERT INTO tasks(job_id,input_key,input_bytes) SELECT $1,k,b FROM unnest($2::text[],$3::bigint[]) AS t(k,b)", id, keys, sizes)
@@ -82,18 +93,41 @@ func (s Store) acquire(ctx context.Context, offer scheduler.Offer, seconds int, 
 	worker := offer.WorkerID
 	var result *execution.Lease
 	err := s.workerTx(ctx, false, func(tx pgx.Tx) error {
+		// Recheck the exact grant inside every claim, including long-poll retries.
+		if offer.ReviewID != "" {
+			var granted bool
+			err := tx.QueryRow(ctx, `SELECT true FROM workload_reviews r JOIN worker_credentials c USING(worker_id)
+    WHERE r.id=$1 AND r.digest=$2 AND r.worker_id=$3 AND r.status='approved' AND r.fingerprint=c.fingerprint
+    FOR SHARE OF r`, offer.ReviewID, offer.ProjectSHA256, worker).Scan(&granted)
+			if errors.Is(err, pgx.ErrNoRows) {
+				offer.ProjectSHA256 = ""
+			} else if err != nil {
+				return err
+			}
+		} else if offer.CheckRetirement {
+			if _, err := tx.Exec(ctx, "SELECT pg_advisory_xact_lock_shared(40721322)"); err != nil {
+				return err
+			}
+			var retired bool
+			if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM workload_reviews WHERE status='retired' AND digest=$1)", offer.ProjectSHA256).Scan(&retired); err != nil {
+				return err
+			}
+			if retired {
+				offer.ProjectSHA256 = ""
+			}
+		}
 		// Lock the registration before the parent so replacement, departure
 		// and concurrent polls cannot slip between validation and claim.
 		pollWindow := 5.0
 		if policy != nil {
 			pollWindow = policy.PollWindow.Seconds()
 		}
-		tag, err := tx.Exec(ctx, `UPDATE workers w SET last_seen=clock_timestamp(),last_poll_at=clock_timestamp(),predefined_operations=$6,checkpoint_version=$7,
+		tag, err := tx.Exec(ctx, `UPDATE workers w SET last_seen=clock_timestamp(),last_poll_at=clock_timestamp(),predefined_operations=$6,checkpoint_version=$7,project_sha256=$8,
 		 waiting_since=CASE WHEN EXISTS(SELECT 1 FROM tasks t WHERE t.worker_id=w.id AND t.state IN ('leased','running')) THEN NULL
 		 WHEN last_poll_at>=clock_timestamp()-make_interval(secs=>$5) THEN coalesce(waiting_since,clock_timestamp())
 		 ELSE clock_timestamp() END
          WHERE id=$1 AND session_id=$2 AND cpu_slots=$3 AND memory_mib=$4
-         AND unregistered_at IS NULL`, worker, offer.SessionID, offer.CPU, offer.MemoryMiB, pollWindow, offer.PredefinedOperations, int(offer.CheckpointVersion))
+         AND unregistered_at IS NULL`, worker, offer.SessionID, offer.CPU, offer.MemoryMiB, pollWindow, offer.PredefinedOperations, int(offer.CheckpointVersion), offer.ProjectSHA256)
 		if err != nil {
 			return err
 		}
@@ -113,6 +147,7 @@ func (s Store) acquire(ctx context.Context, offer scheduler.Offer, seconds int, 
 		// NO KEY UPDATE conflicts with execution writers but permits the
 		// KEY SHARE lock taken by an ETA history foreign key.
 		skipped := []string{}
+		approved := offer.ProjectSHA256
 		for {
 			if len(skipped) >= 8 {
 				return nil
@@ -123,9 +158,9 @@ func (s Store) acquire(ctx context.Context, offer scheduler.Offer, seconds int, 
 					return err
 				}
 			}
-			err = tx.QueryRow(ctx, `SELECT id,state,adapter,operation_config,batch_checkpoints,max_attempts,min_cpu,min_ram_mib FROM jobs j
+			err = tx.QueryRow(ctx, `SELECT id,state,adapter,operation_config,project_sha256,batch_checkpoints,`+attemptLimit+`,min_cpu,min_ram_mib FROM jobs j
    WHERE state IN ('queued','running') AND id<>ALL($4::uuid[])
-    AND (operation_config IS NULL OR $2) AND (NOT batch_checkpoints OR $3)
+    AND (j.project_sha256='' OR j.project_sha256=$5) AND (operation_config IS NULL OR $2) AND (NOT batch_checkpoints OR $3)
     AND EXISTS(SELECT 1 FROM workers w JOIN worker_health h ON h.id=w.id
       JOIN worker_pressure p ON p.id=w.id
       WHERE w.id=$1 AND w.dataset_execution AND h.health='ONLINE' AND NOT p.overloaded
@@ -135,7 +170,7 @@ func (s Store) acquire(ctx context.Context, offer scheduler.Offer, seconds int, 
        (1-coalesce((w.hardware_profile->>'cpu_utilization_percent')::float8,0)/100)>=j.min_cpu/100.0)
     AND NOT EXISTS(SELECT 1 FROM tasks WHERE worker_id=$1 AND state IN ('leased','running'))
     AND EXISTS(SELECT 1 FROM tasks WHERE job_id=j.id AND (state='pending' OR (state='retrying' AND retry_at<=clock_timestamp())))
-   ORDER BY priority DESC,created_at,id LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED`, worker, offer.PredefinedOperations, offer.CheckpointVersion == checkpoint.Version, skipped).Scan(&job, &state, &l.Partition.Adapter, &l.Partition.Operation, &batched, &maxAttempts, &minCPU, &minRAM)
+   ORDER BY priority DESC,created_at,id LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED`, worker, offer.PredefinedOperations, offer.CheckpointVersion == checkpoint.Version, skipped, approved).Scan(&job, &state, &l.Partition.Adapter, &l.Partition.Operation, &l.ProjectSHA256, &batched, &maxAttempts, &minCPU, &minRAM)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}
@@ -156,12 +191,29 @@ func (s Store) acquire(ctx context.Context, offer scheduler.Offer, seconds int, 
 			if err != nil {
 				return err
 			}
-			if policy != nil {
-				decision, err = selectWorker(ctx, tx, *policy, job, worker, &l, scheduler.Task{CPU: float64(minCPU) / 100, RAM: minRAM, Bytes: float64(bytes)}, batched, pending)
+			profiled := l.ProjectSHA256 != "" && l.Partition.Adapter != project.Runtime
+			if policy != nil || profiled {
+				effective := scheduler.Defaults()
+				if policy != nil {
+					effective = *policy
+				}
+				decision, err = selectWorker(ctx, tx, effective, job, worker, &l, scheduler.Task{CPU: float64(minCPU) / 100, RAM: minRAM, Bytes: float64(bytes)}, batched, pending)
 				if err != nil {
 					return err
 				}
 				if decision == nil {
+					if profiled {
+						// Preserve a nonbinding preference and try unrelated work.
+						// Only one approval can be offered per poll. Skip every job
+						// with this digest, including when more than eight are queued.
+						approved = ""
+						if elastic {
+							if _, err = tx.Exec(ctx, "RELEASE SAVEPOINT placement"); err != nil {
+								return err
+							}
+						}
+						continue
+					}
 					if !elastic {
 						return nil
 					}
@@ -202,6 +254,11 @@ func (s Store) acquire(ctx context.Context, offer scheduler.Offer, seconds int, 
 			}
 		}
 		if ordinal > 1 {
+			if l.Partition.Adapter == sciencejob.Name {
+				if err := restoreSimulation(ctx, tx, &l); err != nil {
+					return err
+				}
+			}
 			l.Redistributed = true
 			if err := recoveryEvent(ctx, tx, l.TaskID, "reassigned", "eligible_poll"); err != nil {
 				return err

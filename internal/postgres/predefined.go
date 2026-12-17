@@ -12,11 +12,77 @@ import (
 	"grid.local/grid/internal/execution"
 	"grid.local/grid/internal/ingest"
 	"grid.local/grid/internal/partition"
+	"grid.local/grid/internal/project"
 	"grid.local/grid/internal/workload"
+	"grid.local/grid/internal/workload/buildjob"
+	"grid.local/grid/internal/workload/javajob"
+	"grid.local/grid/internal/workload/nativejob"
 	"grid.local/grid/internal/workload/predefined"
+	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/sciencejob"
+	"grid.local/grid/internal/workload/videojob"
 )
 
 func (s Store) SubmitOperation(ctx context.Context, m partition.Manifest, config []byte, policy execution.Policy) (string, error) {
+	return s.submitOperation(ctx, m, config, policy, predefined.Name, "")
+}
+func (s Store) SubmitProject(ctx context.Context, m partition.Manifest, p *project.Package, policy execution.Policy) (string, error) {
+	if p.ID() == "" {
+		return "", workload.ErrInvalid
+	}
+	return s.submitOperation(ctx, m, p.Operation(), policy, project.Runtime, p.ID())
+}
+
+func (s Store) SubmitPython(ctx context.Context, m partition.Manifest, p *pythonjob.Approval, policy execution.Policy) (string, error) {
+	if p == nil || len(m.Parts) != 1 || m.Parts[0].SHA256 != p.Input || m.Parts[0].Size < 1 ||
+		m.Parts[0].Size > pythonjob.MaxInput || len(m.Parts[0].BatchEnds) != 0 {
+		return "", workload.ErrInvalid
+	}
+	policy.MinCPU, policy.MinRAM = p.CPU, p.RAM
+	return s.submitOperation(ctx, m, p.Bytes(), policy, pythonjob.Name, p.ID())
+}
+func (s Store) SubmitNative(ctx context.Context, p *nativejob.Approval, policy execution.Policy) (string, error) {
+	if p == nil || !p.Valid() {
+		return "", workload.ErrInvalid
+	}
+	policy.MinCPU, policy.MinRAM = p.CPU, p.RAM
+	m := partition.Manifest{Version: 1, Parts: []partition.Part{{ID: p.Package}}}
+	return s.submitOperation(ctx, m, p.Bytes(), policy, p.Adapter, p.ID())
+}
+func (s Store) SubmitVideo(ctx context.Context, p *videojob.Approval, policy execution.Policy, size int64) (string, error) {
+	if !p.Valid() || size < 1 || size > videojob.MaxInput {
+		return "", workload.ErrInvalid
+	}
+	policy.MinCPU, policy.MinRAM = p.CPU, p.RAM
+	m := partition.Manifest{Version: 1, Parts: []partition.Part{{ID: p.Input, Size: size}}}
+	return s.submitOperation(ctx, m, p.Bytes(), policy, videojob.Name, p.ID())
+}
+func (s Store) SubmitScientific(ctx context.Context, p *sciencejob.Approval, policy execution.Policy) (string, error) {
+	if !p.Valid() {
+		return "", workload.ErrInvalid
+	}
+	policy.MinCPU, policy.MinRAM = p.CPU, p.RAM
+	id := p.ID()
+	m := partition.Manifest{Version: 1, Parts: []partition.Part{{ID: id}}}
+	return s.submitOperation(ctx, m, p.Bytes(), policy, sciencejob.Name, id)
+}
+func (s Store) SubmitBuild(ctx context.Context, p *buildjob.Approval, policy execution.Policy) (string, error) {
+	if !p.Valid() {
+		return "", workload.ErrInvalid
+	}
+	policy.MinCPU, policy.MinRAM = p.CPU, p.RAM
+	m := partition.Manifest{Version: 1, Parts: []partition.Part{{ID: p.Package}}}
+	return s.submitOperation(ctx, m, p.Bytes(), policy, buildjob.Name, p.ID())
+}
+func (s Store) SubmitJava(ctx context.Context, p *javajob.Approval, policy execution.Policy) (string, error) {
+	if p == nil || !p.Valid() {
+		return "", workload.ErrInvalid
+	}
+	policy.MinCPU, policy.MinRAM = p.CPU, p.RAM
+	m := partition.Manifest{Version: 1, Parts: []partition.Part{{ID: p.Package}}}
+	return s.submitOperation(ctx, m, p.Bytes(), policy, javajob.Name, p.ID())
+}
+func (s Store) submitOperation(ctx context.Context, m partition.Manifest, config []byte, policy execution.Policy, adapter, approval string) (string, error) {
 	if len(m.Parts) == 0 || len(m.Parts) > predefined.MaxPartitions || !policy.Valid() {
 		return "", workload.ErrInvalid
 	}
@@ -27,28 +93,65 @@ func (s Store) SubmitOperation(ctx context.Context, m partition.Manifest, config
 			break
 		}
 	}
+	cfg := workload.ExecutionConfig{Operation: config, MaxRecords: m.Options.MaxRecords, CheckpointRecords: &m.Options.CheckpointRecords}
+	// Preserve the original submission digest for legacy key replays. The
+	// effective policy is persisted separately and cannot be widened on retry.
+	requestPolicy := policy
+	if adapter != predefined.Name && adapter != project.Runtime {
+		if policy.MaxAttempts > 1 && !policy.SideEffectFree {
+			return "", workload.ErrInvalid
+		}
+		if policy.MaxAttempts == 0 {
+			policy.MaxAttempts = 1
+			if policy.SideEffectFree {
+				requestPolicy.MaxAttempts = 1
+			}
+		}
+	}
+	var keys []string
+	standalone := nativejob.Supports(adapter) || adapter == javajob.Name || adapter == buildjob.Name || adapter == videojob.Name || adapter == sciencejob.Name
+	if standalone {
+		keys = []string{m.Parts[0].ID}
+	}
+	spec, err := specification(adapter, m.DatasetID, approval, keys, cfg, policy, batched)
+	if err != nil {
+		return "", err
+	}
+	raw, err := json.Marshal(spec)
+	if err != nil {
+		return "", workload.ErrInvalid
+	}
 	var job string
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var replay bool
 		var err error
-		job, replay, err = reserveSubmission(ctx, tx, policy, struct {
+		// Video source size is a scheduling hint. Preserve the original
+		// submission digest for replay of pre-upgrade jobs.
+		identity := m
+		if adapter == videojob.Name {
+			identity.Parts = []partition.Part{{ID: m.Parts[0].ID}}
+		}
+		job, replay, err = reserveSubmission(ctx, tx, requestPolicy, struct {
 			Manifest partition.Manifest
 			Config   []byte
-		}{m, config})
+			Project  string `json:"project,omitempty"`
+		}{identity, config, approval})
 		if err != nil || replay {
 			return err
 		}
-		var found string
-		err = tx.QueryRow(ctx, "SELECT id FROM datasets WHERE id=$1 AND state='ready' FOR UPDATE", m.DatasetID).Scan(&found)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ingest.ErrMissing
+		if !standalone {
+			var found string
+			err = tx.QueryRow(ctx, "SELECT id FROM datasets WHERE id=$1 AND state='ready' FOR UPDATE", m.DatasetID).Scan(&found)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return ingest.ErrMissing
+			}
+			if err != nil {
+				return err
+			}
 		}
-		if err != nil {
-			return err
-		}
-		err = tx.QueryRow(ctx, `INSERT INTO jobs(adapter,dataset_id,operation_config,priority,max_attempts,retry_seconds,batch_checkpoints,id,min_cpu,min_ram_mib)
- VALUES($1,$2,$3,$4,coalesce(nullif($5,0),3),coalesce(nullif($6,0),1),$7,$8,$9,$10) RETURNING id`,
-			predefined.Name, m.DatasetID, config, policy.Priority, policy.MaxAttempts, policy.RetrySeconds, batched, job, max(10, policy.MinCPU), max(64, policy.MinRAM)).Scan(&job)
+		err = tx.QueryRow(ctx, `INSERT INTO jobs(adapter,dataset_id,operation_config,priority,max_attempts,retry_seconds,batch_checkpoints,id,min_cpu,min_ram_mib,project_sha256,workload_spec)
+ VALUES($1,nullif($2,'')::uuid,$3,$4,coalesce(nullif($5,0),3),coalesce(nullif($6,0),1),$7,$8,$9,$10,$11,$12) RETURNING id`,
+			adapter, m.DatasetID, config, policy.Priority, policy.MaxAttempts, policy.RetrySeconds, batched, job, max(10, policy.MinCPU), max(64, policy.MinRAM), approval, raw).Scan(&job)
 		if err != nil {
 			return err
 		}
@@ -80,17 +183,70 @@ func (s Store) SubmitOperation(ctx context.Context, m partition.Manifest, config
 // At most two bounded envelopes are visited, regardless of job size.
 func validateReceipt(ctx context.Context, tx pgx.Tx, job string, raw []byte) error {
 	var config []byte
+	var adapter string
 	// Compare the pinned order with the actual task keys while holding the
 	// parent lock. This reads metadata only, never all partition payloads.
 	var matches bool
-	if err := tx.QueryRow(ctx, `SELECT j.operation_config,
+	if err := tx.QueryRow(ctx, `SELECT j.operation_config,j.adapter,
  EXISTS (SELECT FROM result_manifests m WHERE m.job_id=j.id
  AND m.partitions=ARRAY(SELECT t.input_key FROM tasks t WHERE t.job_id=j.id ORDER BY t.input_ordinal))
- FROM jobs j WHERE j.id=$1`, job).Scan(&config, &matches); err != nil {
+ FROM jobs j WHERE j.id=$1`, job).Scan(&config, &adapter, &matches); err != nil {
 		return err
 	}
 	if !matches {
 		return workload.ErrInvalid
+	}
+	if nativejob.Supports(adapter) {
+		report, err := nativejob.ParseResult(raw)
+		p, approvalErr := nativejob.Parse(config)
+		if err != nil || approvalErr != nil || report.Adapter != adapter ||
+			(report.Run != nil) != (p.Run && *report.Compile.Exit == 0) {
+			return workload.ErrInvalid
+		}
+		return nil
+	}
+	if adapter == sciencejob.Name {
+		p, err := sciencejob.Parse(config)
+		if err != nil {
+			return workload.ErrInvalid
+		}
+		if _, err = p.Verify(raw); err != nil {
+			return workload.ErrInvalid
+		}
+		return nil
+	}
+	if adapter == videojob.Name {
+		p, err := videojob.Parse(config)
+		if err != nil {
+			return workload.ErrInvalid
+		}
+		if _, err = p.Verify(raw); err != nil {
+			return workload.ErrInvalid
+		}
+		return nil
+	}
+	if adapter == buildjob.Name {
+		p, err := buildjob.Parse(config)
+		if err != nil {
+			return workload.ErrInvalid
+		}
+		if _, err = p.Verify(raw); err != nil {
+			return workload.ErrInvalid
+		}
+		return nil
+	}
+	if adapter == javajob.Name {
+		report, err := javajob.ParseResult(raw)
+		if err != nil || (report.Run != nil) != (*report.Compile.Exit == 0) {
+			return workload.ErrInvalid
+		}
+		return nil
+	}
+	if adapter == pythonjob.Name {
+		if _, err := pythonjob.ParseResult(raw); err != nil {
+			return workload.ErrInvalid
+		}
+		return nil
 	}
 	c, err := predefined.Decode(config)
 	if err != nil {

@@ -1,8 +1,14 @@
 # Run from the repository root on a Windows host with an interactive desktop.
-param([ValidateSet("release", "debug")] [string]$Profile = "release")
+param([ValidateSet("release", "debug")] [string]$Profile = "release", [switch]$Installed, [string]$Binary)
 $ErrorActionPreference = "Stop"
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
-$binary = (Resolve-Path "apps/desktop/target/$Profile/grid-desktop.exe").Path
+$binary = if ($Binary) {
+    (Resolve-Path -LiteralPath $Binary).Path
+} elseif ($Installed) {
+    (Resolve-Path "$env:LOCALAPPDATA\GRID Worker\grid-desktop.exe").Path
+} else {
+    (Resolve-Path "apps/desktop/target/$Profile/grid-desktop.exe").Path
+}
 if (Get-Process -Name grid-desktop -ErrorAction SilentlyContinue) {
     throw "Close GRID Worker before the smoke test."
 }
@@ -17,6 +23,12 @@ try {
         if ($process.HasExited) { throw "GRID exited before rendering." }
         if ($process.MainWindowHandle -eq 0) { continue }
         $window = [Windows.Automation.AutomationElement]::FromHandle($process.MainWindowHandle)
+        $wizard = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, "Close setup"))
+        if ($wizard) {
+            $wizard.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+            Write-Output "First-launch setup opened with no automatic participation."
+            continue
+        }
         if ($window.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)) {
             $loaded = $true
             break
@@ -27,6 +39,7 @@ try {
     }
     foreach ($view in @(
         @{Tab="Contribution";Heading="Battery settings"},
+        @{Tab="Runtimes";Heading="Runtime capabilities"},
         @{Tab="Connection";Heading="Worker enrollment"},
         @{Tab="Activity";Heading="Execution log"},
         @{Tab="Overview";Heading="System usage"}

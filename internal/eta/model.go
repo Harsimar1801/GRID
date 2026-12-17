@@ -41,6 +41,7 @@ func (p *Profile) Observe(bytes float64, batches int, seconds float64) {
 }
 
 type Worker struct {
+	ProjectSHA256                  string
 	ID                             string
 	Slots                          int
 	Managed, Batches               bool
@@ -52,6 +53,7 @@ type Worker struct {
 }
 
 type Job struct {
+	ProjectSHA256    string
 	ID, Kind, State  string
 	MinCPU, MinRAM   int
 	Managed, Batched bool

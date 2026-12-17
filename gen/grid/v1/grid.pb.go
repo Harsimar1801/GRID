@@ -137,6 +137,418 @@ func (FailureClass) EnumDescriptor() ([]byte, []int) {
 	return file_grid_v1_grid_proto_rawDescGZIP(), []int{1}
 }
 
+// The first message carries only a fenced header. Subsequent messages
+// contain contiguous artifact bytes, never object keys or host paths.
+type CommitVideoRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Part:
+	//
+	//	*CommitVideoRequest_Header
+	//	*CommitVideoRequest_Data
+	Part          isCommitVideoRequest_Part `protobuf_oneof:"part"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CommitVideoRequest) Reset() {
+	*x = CommitVideoRequest{}
+	mi := &file_grid_v1_grid_proto_msgTypes[0]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommitVideoRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommitVideoRequest) ProtoMessage() {}
+
+func (x *CommitVideoRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_grid_v1_grid_proto_msgTypes[0]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommitVideoRequest.ProtoReflect.Descriptor instead.
+func (*CommitVideoRequest) Descriptor() ([]byte, []int) {
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{0}
+}
+
+func (x *CommitVideoRequest) GetPart() isCommitVideoRequest_Part {
+	if x != nil {
+		return x.Part
+	}
+	return nil
+}
+
+func (x *CommitVideoRequest) GetHeader() *VideoHeader {
+	if x != nil {
+		if x, ok := x.Part.(*CommitVideoRequest_Header); ok {
+			return x.Header
+		}
+	}
+	return nil
+}
+
+func (x *CommitVideoRequest) GetData() []byte {
+	if x != nil {
+		if x, ok := x.Part.(*CommitVideoRequest_Data); ok {
+			return x.Data
+		}
+	}
+	return nil
+}
+
+type isCommitVideoRequest_Part interface {
+	isCommitVideoRequest_Part()
+}
+
+type CommitVideoRequest_Header struct {
+	Header *VideoHeader `protobuf:"bytes,1,opt,name=header,proto3,oneof"`
+}
+
+type CommitVideoRequest_Data struct {
+	Data []byte `protobuf:"bytes,2,opt,name=data,proto3,oneof"`
+}
+
+func (*CommitVideoRequest_Header) isCommitVideoRequest_Part() {}
+
+func (*CommitVideoRequest_Data) isCommitVideoRequest_Part() {}
+
+type VideoHeader struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	LeaseId       string                 `protobuf:"bytes,2,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
+	AttemptId     string                 `protobuf:"bytes,3,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	FencingToken  uint32                 `protobuf:"varint,4,opt,name=fencing_token,json=fencingToken,proto3" json:"fencing_token,omitempty"`
+	Result        []byte                 `protobuf:"bytes,5,opt,name=result,proto3" json:"result,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VideoHeader) Reset() {
+	*x = VideoHeader{}
+	mi := &file_grid_v1_grid_proto_msgTypes[1]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VideoHeader) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VideoHeader) ProtoMessage() {}
+
+func (x *VideoHeader) ProtoReflect() protoreflect.Message {
+	mi := &file_grid_v1_grid_proto_msgTypes[1]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VideoHeader.ProtoReflect.Descriptor instead.
+func (*VideoHeader) Descriptor() ([]byte, []int) {
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{1}
+}
+
+func (x *VideoHeader) GetTaskId() string {
+	if x != nil {
+		return x.TaskId
+	}
+	return ""
+}
+
+func (x *VideoHeader) GetLeaseId() string {
+	if x != nil {
+		return x.LeaseId
+	}
+	return ""
+}
+
+func (x *VideoHeader) GetAttemptId() string {
+	if x != nil {
+		return x.AttemptId
+	}
+	return ""
+}
+
+func (x *VideoHeader) GetFencingToken() uint32 {
+	if x != nil {
+		return x.FencingToken
+	}
+	return 0
+}
+
+func (x *VideoHeader) GetResult() []byte {
+	if x != nil {
+		return x.Result
+	}
+	return nil
+}
+
+type CommitVideoResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CommitVideoResponse) Reset() {
+	*x = CommitVideoResponse{}
+	mi := &file_grid_v1_grid_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CommitVideoResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CommitVideoResponse) ProtoMessage() {}
+
+func (x *CommitVideoResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_grid_v1_grid_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CommitVideoResponse.ProtoReflect.Descriptor instead.
+func (*CommitVideoResponse) Descriptor() ([]byte, []int) {
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{2}
+}
+
+type ReviewWorkloadsRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	WorkerId       string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	Decision       string                 `protobuf:"bytes,2,opt,name=decision,proto3" json:"decision,omitempty"`
+	RequestId      string                 `protobuf:"bytes,3,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	ApprovalSha256 string                 `protobuf:"bytes,4,opt,name=approval_sha256,json=approvalSha256,proto3" json:"approval_sha256,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *ReviewWorkloadsRequest) Reset() {
+	*x = ReviewWorkloadsRequest{}
+	mi := &file_grid_v1_grid_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReviewWorkloadsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReviewWorkloadsRequest) ProtoMessage() {}
+
+func (x *ReviewWorkloadsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_grid_v1_grid_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReviewWorkloadsRequest.ProtoReflect.Descriptor instead.
+func (*ReviewWorkloadsRequest) Descriptor() ([]byte, []int) {
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *ReviewWorkloadsRequest) GetWorkerId() string {
+	if x != nil {
+		return x.WorkerId
+	}
+	return ""
+}
+
+func (x *ReviewWorkloadsRequest) GetDecision() string {
+	if x != nil {
+		return x.Decision
+	}
+	return ""
+}
+
+func (x *ReviewWorkloadsRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *ReviewWorkloadsRequest) GetApprovalSha256() string {
+	if x != nil {
+		return x.ApprovalSha256
+	}
+	return ""
+}
+
+type ReviewWorkloadsResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	InventoryJson []byte                 `protobuf:"bytes,1,opt,name=inventory_json,json=inventoryJson,proto3" json:"inventory_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReviewWorkloadsResponse) Reset() {
+	*x = ReviewWorkloadsResponse{}
+	mi := &file_grid_v1_grid_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReviewWorkloadsResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReviewWorkloadsResponse) ProtoMessage() {}
+
+func (x *ReviewWorkloadsResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_grid_v1_grid_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReviewWorkloadsResponse.ProtoReflect.Descriptor instead.
+func (*ReviewWorkloadsResponse) Descriptor() ([]byte, []int) {
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *ReviewWorkloadsResponse) GetInventoryJson() []byte {
+	if x != nil {
+		return x.InventoryJson
+	}
+	return nil
+}
+
+type DownloadReviewRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	WorkerId       string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	RequestId      string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	ApprovalSha256 string                 `protobuf:"bytes,3,opt,name=approval_sha256,json=approvalSha256,proto3" json:"approval_sha256,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *DownloadReviewRequest) Reset() {
+	*x = DownloadReviewRequest{}
+	mi := &file_grid_v1_grid_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DownloadReviewRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DownloadReviewRequest) ProtoMessage() {}
+
+func (x *DownloadReviewRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_grid_v1_grid_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DownloadReviewRequest.ProtoReflect.Descriptor instead.
+func (*DownloadReviewRequest) Descriptor() ([]byte, []int) {
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *DownloadReviewRequest) GetWorkerId() string {
+	if x != nil {
+		return x.WorkerId
+	}
+	return ""
+}
+
+func (x *DownloadReviewRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *DownloadReviewRequest) GetApprovalSha256() string {
+	if x != nil {
+		return x.ApprovalSha256
+	}
+	return ""
+}
+
+type DownloadReviewResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DownloadReviewResponse) Reset() {
+	*x = DownloadReviewResponse{}
+	mi := &file_grid_v1_grid_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DownloadReviewResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DownloadReviewResponse) ProtoMessage() {}
+
+func (x *DownloadReviewResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_grid_v1_grid_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DownloadReviewResponse.ProtoReflect.Descriptor instead.
+func (*DownloadReviewResponse) Descriptor() ([]byte, []int) {
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *DownloadReviewResponse) GetData() []byte {
+	if x != nil {
+		return x.Data
+	}
+	return nil
+}
+
 type FetchInputRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
@@ -149,7 +561,7 @@ type FetchInputRequest struct {
 
 func (x *FetchInputRequest) Reset() {
 	*x = FetchInputRequest{}
-	mi := &file_grid_v1_grid_proto_msgTypes[0]
+	mi := &file_grid_v1_grid_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -161,7 +573,7 @@ func (x *FetchInputRequest) String() string {
 func (*FetchInputRequest) ProtoMessage() {}
 
 func (x *FetchInputRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[0]
+	mi := &file_grid_v1_grid_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -174,7 +586,7 @@ func (x *FetchInputRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchInputRequest.ProtoReflect.Descriptor instead.
 func (*FetchInputRequest) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{0}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *FetchInputRequest) GetTaskId() string {
@@ -214,7 +626,7 @@ type FetchInputResponse struct {
 
 func (x *FetchInputResponse) Reset() {
 	*x = FetchInputResponse{}
-	mi := &file_grid_v1_grid_proto_msgTypes[1]
+	mi := &file_grid_v1_grid_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -226,7 +638,7 @@ func (x *FetchInputResponse) String() string {
 func (*FetchInputResponse) ProtoMessage() {}
 
 func (x *FetchInputResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[1]
+	mi := &file_grid_v1_grid_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -239,7 +651,7 @@ func (x *FetchInputResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FetchInputResponse.ProtoReflect.Descriptor instead.
 func (*FetchInputResponse) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{1}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *FetchInputResponse) GetData() []byte {
@@ -263,7 +675,7 @@ type SubmitRequest struct {
 
 func (x *SubmitRequest) Reset() {
 	*x = SubmitRequest{}
-	mi := &file_grid_v1_grid_proto_msgTypes[2]
+	mi := &file_grid_v1_grid_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -275,7 +687,7 @@ func (x *SubmitRequest) String() string {
 func (*SubmitRequest) ProtoMessage() {}
 
 func (x *SubmitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[2]
+	mi := &file_grid_v1_grid_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -288,7 +700,7 @@ func (x *SubmitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitRequest.ProtoReflect.Descriptor instead.
 func (*SubmitRequest) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{2}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *SubmitRequest) GetInputKeys() []string {
@@ -335,7 +747,7 @@ type SubmitResponse struct {
 
 func (x *SubmitResponse) Reset() {
 	*x = SubmitResponse{}
-	mi := &file_grid_v1_grid_proto_msgTypes[3]
+	mi := &file_grid_v1_grid_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -347,7 +759,7 @@ func (x *SubmitResponse) String() string {
 func (*SubmitResponse) ProtoMessage() {}
 
 func (x *SubmitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[3]
+	mi := &file_grid_v1_grid_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -360,7 +772,7 @@ func (x *SubmitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SubmitResponse.ProtoReflect.Descriptor instead.
 func (*SubmitResponse) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{3}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *SubmitResponse) GetJobId() string {
@@ -379,7 +791,7 @@ type InspectRequest struct {
 
 func (x *InspectRequest) Reset() {
 	*x = InspectRequest{}
-	mi := &file_grid_v1_grid_proto_msgTypes[4]
+	mi := &file_grid_v1_grid_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -391,7 +803,7 @@ func (x *InspectRequest) String() string {
 func (*InspectRequest) ProtoMessage() {}
 
 func (x *InspectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[4]
+	mi := &file_grid_v1_grid_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -404,7 +816,7 @@ func (x *InspectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectRequest.ProtoReflect.Descriptor instead.
 func (*InspectRequest) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{4}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *InspectRequest) GetJobId() string {
@@ -426,7 +838,7 @@ type InspectResponse struct {
 
 func (x *InspectResponse) Reset() {
 	*x = InspectResponse{}
-	mi := &file_grid_v1_grid_proto_msgTypes[5]
+	mi := &file_grid_v1_grid_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -438,7 +850,7 @@ func (x *InspectResponse) String() string {
 func (*InspectResponse) ProtoMessage() {}
 
 func (x *InspectResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[5]
+	mi := &file_grid_v1_grid_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -451,7 +863,7 @@ func (x *InspectResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InspectResponse.ProtoReflect.Descriptor instead.
 func (*InspectResponse) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{5}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *InspectResponse) GetState() string {
@@ -491,7 +903,7 @@ type CancelRequest struct {
 
 func (x *CancelRequest) Reset() {
 	*x = CancelRequest{}
-	mi := &file_grid_v1_grid_proto_msgTypes[6]
+	mi := &file_grid_v1_grid_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -503,7 +915,7 @@ func (x *CancelRequest) String() string {
 func (*CancelRequest) ProtoMessage() {}
 
 func (x *CancelRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[6]
+	mi := &file_grid_v1_grid_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -516,7 +928,7 @@ func (x *CancelRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelRequest.ProtoReflect.Descriptor instead.
 func (*CancelRequest) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{6}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CancelRequest) GetJobId() string {
@@ -534,7 +946,7 @@ type CancelResponse struct {
 
 func (x *CancelResponse) Reset() {
 	*x = CancelResponse{}
-	mi := &file_grid_v1_grid_proto_msgTypes[7]
+	mi := &file_grid_v1_grid_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -546,7 +958,7 @@ func (x *CancelResponse) String() string {
 func (*CancelResponse) ProtoMessage() {}
 
 func (x *CancelResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[7]
+	mi := &file_grid_v1_grid_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -559,7 +971,7 @@ func (x *CancelResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CancelResponse.ProtoReflect.Descriptor instead.
 func (*CancelResponse) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{7}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{14}
 }
 
 type RegisterWorkerRequest struct {
@@ -575,7 +987,7 @@ type RegisterWorkerRequest struct {
 
 func (x *RegisterWorkerRequest) Reset() {
 	*x = RegisterWorkerRequest{}
-	mi := &file_grid_v1_grid_proto_msgTypes[8]
+	mi := &file_grid_v1_grid_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -587,7 +999,7 @@ func (x *RegisterWorkerRequest) String() string {
 func (*RegisterWorkerRequest) ProtoMessage() {}
 
 func (x *RegisterWorkerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[8]
+	mi := &file_grid_v1_grid_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -600,7 +1012,7 @@ func (x *RegisterWorkerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterWorkerRequest.ProtoReflect.Descriptor instead.
 func (*RegisterWorkerRequest) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{8}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *RegisterWorkerRequest) GetWorkerId() string {
@@ -642,7 +1054,7 @@ type RegisterWorkerResponse struct {
 
 func (x *RegisterWorkerResponse) Reset() {
 	*x = RegisterWorkerResponse{}
-	mi := &file_grid_v1_grid_proto_msgTypes[9]
+	mi := &file_grid_v1_grid_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -654,7 +1066,7 @@ func (x *RegisterWorkerResponse) String() string {
 func (*RegisterWorkerResponse) ProtoMessage() {}
 
 func (x *RegisterWorkerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[9]
+	mi := &file_grid_v1_grid_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -667,7 +1079,7 @@ func (x *RegisterWorkerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RegisterWorkerResponse.ProtoReflect.Descriptor instead.
 func (*RegisterWorkerResponse) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{9}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *RegisterWorkerResponse) GetSessionId() string {
@@ -701,7 +1113,7 @@ type UnregisterWorkerRequest struct {
 
 func (x *UnregisterWorkerRequest) Reset() {
 	*x = UnregisterWorkerRequest{}
-	mi := &file_grid_v1_grid_proto_msgTypes[10]
+	mi := &file_grid_v1_grid_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -713,7 +1125,7 @@ func (x *UnregisterWorkerRequest) String() string {
 func (*UnregisterWorkerRequest) ProtoMessage() {}
 
 func (x *UnregisterWorkerRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[10]
+	mi := &file_grid_v1_grid_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -726,7 +1138,7 @@ func (x *UnregisterWorkerRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnregisterWorkerRequest.ProtoReflect.Descriptor instead.
 func (*UnregisterWorkerRequest) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{10}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *UnregisterWorkerRequest) GetWorkerId() string {
@@ -751,7 +1163,7 @@ type UnregisterWorkerResponse struct {
 
 func (x *UnregisterWorkerResponse) Reset() {
 	*x = UnregisterWorkerResponse{}
-	mi := &file_grid_v1_grid_proto_msgTypes[11]
+	mi := &file_grid_v1_grid_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -763,7 +1175,7 @@ func (x *UnregisterWorkerResponse) String() string {
 func (*UnregisterWorkerResponse) ProtoMessage() {}
 
 func (x *UnregisterWorkerResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[11]
+	mi := &file_grid_v1_grid_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -776,7 +1188,7 @@ func (x *UnregisterWorkerResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnregisterWorkerResponse.ProtoReflect.Descriptor instead.
 func (*UnregisterWorkerResponse) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{11}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{18}
 }
 
 type ReportTelemetryRequest struct {
@@ -790,7 +1202,7 @@ type ReportTelemetryRequest struct {
 
 func (x *ReportTelemetryRequest) Reset() {
 	*x = ReportTelemetryRequest{}
-	mi := &file_grid_v1_grid_proto_msgTypes[12]
+	mi := &file_grid_v1_grid_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -802,7 +1214,7 @@ func (x *ReportTelemetryRequest) String() string {
 func (*ReportTelemetryRequest) ProtoMessage() {}
 
 func (x *ReportTelemetryRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[12]
+	mi := &file_grid_v1_grid_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -815,7 +1227,7 @@ func (x *ReportTelemetryRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportTelemetryRequest.ProtoReflect.Descriptor instead.
 func (*ReportTelemetryRequest) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{12}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *ReportTelemetryRequest) GetWorkerId() string {
@@ -847,7 +1259,7 @@ type ReportTelemetryResponse struct {
 
 func (x *ReportTelemetryResponse) Reset() {
 	*x = ReportTelemetryResponse{}
-	mi := &file_grid_v1_grid_proto_msgTypes[13]
+	mi := &file_grid_v1_grid_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -859,7 +1271,7 @@ func (x *ReportTelemetryResponse) String() string {
 func (*ReportTelemetryResponse) ProtoMessage() {}
 
 func (x *ReportTelemetryResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[13]
+	mi := &file_grid_v1_grid_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -872,7 +1284,237 @@ func (x *ReportTelemetryResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportTelemetryResponse.ProtoReflect.Descriptor instead.
 func (*ReportTelemetryResponse) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{13}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{20}
+}
+
+// Inventory is session-scoped and advisory. It grants no execution permission.
+type ReportRuntimeCapabilitiesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	WorkerId      string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
+	SessionId     string                 `protobuf:"bytes,2,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
+	Profiles      []*RuntimeCapability   `protobuf:"bytes,3,rep,name=profiles,proto3" json:"profiles,omitempty"`
+	UsedBytes     int64                  `protobuf:"varint,4,opt,name=used_bytes,json=usedBytes,proto3" json:"used_bytes,omitempty"`
+	LimitBytes    int64                  `protobuf:"varint,5,opt,name=limit_bytes,json=limitBytes,proto3" json:"limit_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportRuntimeCapabilitiesRequest) Reset() {
+	*x = ReportRuntimeCapabilitiesRequest{}
+	mi := &file_grid_v1_grid_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportRuntimeCapabilitiesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportRuntimeCapabilitiesRequest) ProtoMessage() {}
+
+func (x *ReportRuntimeCapabilitiesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_grid_v1_grid_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportRuntimeCapabilitiesRequest.ProtoReflect.Descriptor instead.
+func (*ReportRuntimeCapabilitiesRequest) Descriptor() ([]byte, []int) {
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *ReportRuntimeCapabilitiesRequest) GetWorkerId() string {
+	if x != nil {
+		return x.WorkerId
+	}
+	return ""
+}
+
+func (x *ReportRuntimeCapabilitiesRequest) GetSessionId() string {
+	if x != nil {
+		return x.SessionId
+	}
+	return ""
+}
+
+func (x *ReportRuntimeCapabilitiesRequest) GetProfiles() []*RuntimeCapability {
+	if x != nil {
+		return x.Profiles
+	}
+	return nil
+}
+
+func (x *ReportRuntimeCapabilitiesRequest) GetUsedBytes() int64 {
+	if x != nil {
+		return x.UsedBytes
+	}
+	return 0
+}
+
+func (x *ReportRuntimeCapabilitiesRequest) GetLimitBytes() int64 {
+	if x != nil {
+		return x.LimitBytes
+	}
+	return 0
+}
+
+type RuntimeCapability struct {
+	state             protoimpl.MessageState `protogen:"open.v1"`
+	Kind              string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	ImageId           string                 `protobuf:"bytes,2,opt,name=image_id,json=imageId,proto3" json:"image_id,omitempty"`
+	Status            string                 `protobuf:"bytes,3,opt,name=status,proto3" json:"status,omitempty"`
+	Version           string                 `protobuf:"bytes,4,opt,name=version,proto3" json:"version,omitempty"`
+	SizeBytes         int64                  `protobuf:"varint,5,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	ImageArchitecture string                 `protobuf:"bytes,6,opt,name=image_architecture,json=imageArchitecture,proto3" json:"image_architecture,omitempty"`
+	// Advisory locality evidence for one exact locally approved invocation.
+	ReadyApprovalSha256 string `protobuf:"bytes,7,opt,name=ready_approval_sha256,json=readyApprovalSha256,proto3" json:"ready_approval_sha256,omitempty"`
+	ProjectBytes        int64  `protobuf:"varint,8,opt,name=project_bytes,json=projectBytes,proto3" json:"project_bytes,omitempty"`
+	DependencyCount     uint32 `protobuf:"varint,9,opt,name=dependency_count,json=dependencyCount,proto3" json:"dependency_count,omitempty"`
+	BuildCached         bool   `protobuf:"varint,10,opt,name=build_cached,json=buildCached,proto3" json:"build_cached,omitempty"`
+	unknownFields       protoimpl.UnknownFields
+	sizeCache           protoimpl.SizeCache
+}
+
+func (x *RuntimeCapability) Reset() {
+	*x = RuntimeCapability{}
+	mi := &file_grid_v1_grid_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RuntimeCapability) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RuntimeCapability) ProtoMessage() {}
+
+func (x *RuntimeCapability) ProtoReflect() protoreflect.Message {
+	mi := &file_grid_v1_grid_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RuntimeCapability.ProtoReflect.Descriptor instead.
+func (*RuntimeCapability) Descriptor() ([]byte, []int) {
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{22}
+}
+
+func (x *RuntimeCapability) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *RuntimeCapability) GetImageId() string {
+	if x != nil {
+		return x.ImageId
+	}
+	return ""
+}
+
+func (x *RuntimeCapability) GetStatus() string {
+	if x != nil {
+		return x.Status
+	}
+	return ""
+}
+
+func (x *RuntimeCapability) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *RuntimeCapability) GetSizeBytes() int64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *RuntimeCapability) GetImageArchitecture() string {
+	if x != nil {
+		return x.ImageArchitecture
+	}
+	return ""
+}
+
+func (x *RuntimeCapability) GetReadyApprovalSha256() string {
+	if x != nil {
+		return x.ReadyApprovalSha256
+	}
+	return ""
+}
+
+func (x *RuntimeCapability) GetProjectBytes() int64 {
+	if x != nil {
+		return x.ProjectBytes
+	}
+	return 0
+}
+
+func (x *RuntimeCapability) GetDependencyCount() uint32 {
+	if x != nil {
+		return x.DependencyCount
+	}
+	return 0
+}
+
+func (x *RuntimeCapability) GetBuildCached() bool {
+	if x != nil {
+		return x.BuildCached
+	}
+	return false
+}
+
+type ReportRuntimeCapabilitiesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReportRuntimeCapabilitiesResponse) Reset() {
+	*x = ReportRuntimeCapabilitiesResponse{}
+	mi := &file_grid_v1_grid_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReportRuntimeCapabilitiesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReportRuntimeCapabilitiesResponse) ProtoMessage() {}
+
+func (x *ReportRuntimeCapabilitiesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_grid_v1_grid_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReportRuntimeCapabilitiesResponse.ProtoReflect.Descriptor instead.
+func (*ReportRuntimeCapabilitiesResponse) Descriptor() ([]byte, []int) {
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{23}
 }
 
 type Heartbeat struct {
@@ -883,7 +1525,7 @@ type Heartbeat struct {
 
 func (x *Heartbeat) Reset() {
 	*x = Heartbeat{}
-	mi := &file_grid_v1_grid_proto_msgTypes[14]
+	mi := &file_grid_v1_grid_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -895,7 +1537,7 @@ func (x *Heartbeat) String() string {
 func (*Heartbeat) ProtoMessage() {}
 
 func (x *Heartbeat) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[14]
+	mi := &file_grid_v1_grid_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -908,7 +1550,7 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{14}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{24}
 }
 
 type WorkerStreamRequest struct {
@@ -927,7 +1569,7 @@ type WorkerStreamRequest struct {
 
 func (x *WorkerStreamRequest) Reset() {
 	*x = WorkerStreamRequest{}
-	mi := &file_grid_v1_grid_proto_msgTypes[15]
+	mi := &file_grid_v1_grid_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -939,7 +1581,7 @@ func (x *WorkerStreamRequest) String() string {
 func (*WorkerStreamRequest) ProtoMessage() {}
 
 func (x *WorkerStreamRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[15]
+	mi := &file_grid_v1_grid_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -952,7 +1594,7 @@ func (x *WorkerStreamRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerStreamRequest.ProtoReflect.Descriptor instead.
 func (*WorkerStreamRequest) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{15}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *WorkerStreamRequest) GetWorkerId() string {
@@ -1026,7 +1668,7 @@ type WorkerStreamResponse struct {
 
 func (x *WorkerStreamResponse) Reset() {
 	*x = WorkerStreamResponse{}
-	mi := &file_grid_v1_grid_proto_msgTypes[16]
+	mi := &file_grid_v1_grid_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1038,7 +1680,7 @@ func (x *WorkerStreamResponse) String() string {
 func (*WorkerStreamResponse) ProtoMessage() {}
 
 func (x *WorkerStreamResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[16]
+	mi := &file_grid_v1_grid_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1051,7 +1693,7 @@ func (x *WorkerStreamResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerStreamResponse.ProtoReflect.Descriptor instead.
 func (*WorkerStreamResponse) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{16}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *WorkerStreamResponse) GetSequence() uint64 {
@@ -1085,7 +1727,7 @@ type HardwareProfile struct {
 
 func (x *HardwareProfile) Reset() {
 	*x = HardwareProfile{}
-	mi := &file_grid_v1_grid_proto_msgTypes[17]
+	mi := &file_grid_v1_grid_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1097,7 +1739,7 @@ func (x *HardwareProfile) String() string {
 func (*HardwareProfile) ProtoMessage() {}
 
 func (x *HardwareProfile) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[17]
+	mi := &file_grid_v1_grid_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1110,7 +1752,7 @@ func (x *HardwareProfile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HardwareProfile.ProtoReflect.Descriptor instead.
 func (*HardwareProfile) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{17}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *HardwareProfile) GetCpuModel() string {
@@ -1227,7 +1869,7 @@ type GpuInventory struct {
 
 func (x *GpuInventory) Reset() {
 	*x = GpuInventory{}
-	mi := &file_grid_v1_grid_proto_msgTypes[18]
+	mi := &file_grid_v1_grid_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1239,7 +1881,7 @@ func (x *GpuInventory) String() string {
 func (*GpuInventory) ProtoMessage() {}
 
 func (x *GpuInventory) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[18]
+	mi := &file_grid_v1_grid_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1252,7 +1894,7 @@ func (x *GpuInventory) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GpuInventory.ProtoReflect.Descriptor instead.
 func (*GpuInventory) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{18}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *GpuInventory) GetDevices() []*Gpu {
@@ -1273,7 +1915,7 @@ type Gpu struct {
 
 func (x *Gpu) Reset() {
 	*x = Gpu{}
-	mi := &file_grid_v1_grid_proto_msgTypes[19]
+	mi := &file_grid_v1_grid_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1285,7 +1927,7 @@ func (x *Gpu) String() string {
 func (*Gpu) ProtoMessage() {}
 
 func (x *Gpu) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[19]
+	mi := &file_grid_v1_grid_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1298,7 +1940,7 @@ func (x *Gpu) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Gpu.ProtoReflect.Descriptor instead.
 func (*Gpu) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{19}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *Gpu) GetModel() string {
@@ -1333,7 +1975,7 @@ type ContributionLimits struct {
 
 func (x *ContributionLimits) Reset() {
 	*x = ContributionLimits{}
-	mi := &file_grid_v1_grid_proto_msgTypes[20]
+	mi := &file_grid_v1_grid_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1345,7 +1987,7 @@ func (x *ContributionLimits) String() string {
 func (*ContributionLimits) ProtoMessage() {}
 
 func (x *ContributionLimits) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[20]
+	mi := &file_grid_v1_grid_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1358,7 +2000,7 @@ func (x *ContributionLimits) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ContributionLimits.ProtoReflect.Descriptor instead.
 func (*ContributionLimits) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{20}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ContributionLimits) GetCpuSlots() uint32 {
@@ -1392,13 +2034,15 @@ type ClaimRequest struct {
 	PredefinedOperations bool   `protobuf:"varint,5,opt,name=predefined_operations,json=predefinedOperations,proto3" json:"predefined_operations,omitempty"`
 	CheckpointVersion    uint32 `protobuf:"varint,6,opt,name=checkpoint_version,json=checkpointVersion,proto3" json:"checkpoint_version,omitempty"`
 	SupportsFencing      bool   `protobuf:"varint,7,opt,name=supports_fencing,json=supportsFencing,proto3" json:"supports_fencing,omitempty"`
-	unknownFields        protoimpl.UnknownFields
-	sizeCache            protoimpl.SizeCache
+	// Optional locally approved runtime package. Empty for dataset-only workers.
+	ProjectSha256 string `protobuf:"bytes,8,opt,name=project_sha256,json=projectSha256,proto3" json:"project_sha256,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ClaimRequest) Reset() {
 	*x = ClaimRequest{}
-	mi := &file_grid_v1_grid_proto_msgTypes[21]
+	mi := &file_grid_v1_grid_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1410,7 +2054,7 @@ func (x *ClaimRequest) String() string {
 func (*ClaimRequest) ProtoMessage() {}
 
 func (x *ClaimRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[21]
+	mi := &file_grid_v1_grid_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1423,7 +2067,7 @@ func (x *ClaimRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimRequest.ProtoReflect.Descriptor instead.
 func (*ClaimRequest) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{21}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ClaimRequest) GetWorkerId() string {
@@ -1475,6 +2119,13 @@ func (x *ClaimRequest) GetSupportsFencing() bool {
 	return false
 }
 
+func (x *ClaimRequest) GetProjectSha256() string {
+	if x != nil {
+		return x.ProjectSha256
+	}
+	return ""
+}
+
 type ClaimResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Missing assignment means there is no eligible work.
@@ -1485,7 +2136,7 @@ type ClaimResponse struct {
 
 func (x *ClaimResponse) Reset() {
 	*x = ClaimResponse{}
-	mi := &file_grid_v1_grid_proto_msgTypes[22]
+	mi := &file_grid_v1_grid_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1497,7 +2148,7 @@ func (x *ClaimResponse) String() string {
 func (*ClaimResponse) ProtoMessage() {}
 
 func (x *ClaimResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[22]
+	mi := &file_grid_v1_grid_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1510,7 +2161,7 @@ func (x *ClaimResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ClaimResponse.ProtoReflect.Descriptor instead.
 func (*ClaimResponse) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{22}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *ClaimResponse) GetAssignment() *Assignment {
@@ -1532,14 +2183,16 @@ type Assignment struct {
 	BatchPlan       *BatchPlan             `protobuf:"bytes,8,opt,name=batch_plan,json=batchPlan,proto3" json:"batch_plan,omitempty"`
 	RetryAvailable  bool                   `protobuf:"varint,9,opt,name=retry_available,json=retryAvailable,proto3" json:"retry_available,omitempty"`
 	// Strictly increasing within a task, independent of the lease secret.
-	FencingToken  uint32 `protobuf:"varint,10,opt,name=fencing_token,json=fencingToken,proto3" json:"fencing_token,omitempty"`
+	FencingToken  uint32                `protobuf:"varint,10,opt,name=fencing_token,json=fencingToken,proto3" json:"fencing_token,omitempty"`
+	ProjectSha256 string                `protobuf:"bytes,11,opt,name=project_sha256,json=projectSha256,proto3" json:"project_sha256,omitempty"`
+	Simulation    *SimulationCheckpoint `protobuf:"bytes,12,opt,name=simulation,proto3" json:"simulation,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *Assignment) Reset() {
 	*x = Assignment{}
-	mi := &file_grid_v1_grid_proto_msgTypes[23]
+	mi := &file_grid_v1_grid_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1551,7 +2204,7 @@ func (x *Assignment) String() string {
 func (*Assignment) ProtoMessage() {}
 
 func (x *Assignment) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[23]
+	mi := &file_grid_v1_grid_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1564,7 +2217,7 @@ func (x *Assignment) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Assignment.ProtoReflect.Descriptor instead.
 func (*Assignment) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{23}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *Assignment) GetTaskId() string {
@@ -1637,6 +2290,80 @@ func (x *Assignment) GetFencingToken() uint32 {
 	return 0
 }
 
+func (x *Assignment) GetProjectSha256() string {
+	if x != nil {
+		return x.ProjectSha256
+	}
+	return ""
+}
+
+func (x *Assignment) GetSimulation() *SimulationCheckpoint {
+	if x != nil {
+		return x.Simulation
+	}
+	return nil
+}
+
+type SimulationCheckpoint struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Version       uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
+	Samples       uint32                 `protobuf:"varint,2,opt,name=samples,proto3" json:"samples,omitempty"`
+	Hits          uint32                 `protobuf:"varint,3,opt,name=hits,proto3" json:"hits,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SimulationCheckpoint) Reset() {
+	*x = SimulationCheckpoint{}
+	mi := &file_grid_v1_grid_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SimulationCheckpoint) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SimulationCheckpoint) ProtoMessage() {}
+
+func (x *SimulationCheckpoint) ProtoReflect() protoreflect.Message {
+	mi := &file_grid_v1_grid_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SimulationCheckpoint.ProtoReflect.Descriptor instead.
+func (*SimulationCheckpoint) Descriptor() ([]byte, []int) {
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *SimulationCheckpoint) GetVersion() uint32 {
+	if x != nil {
+		return x.Version
+	}
+	return 0
+}
+
+func (x *SimulationCheckpoint) GetSamples() uint32 {
+	if x != nil {
+		return x.Samples
+	}
+	return 0
+}
+
+func (x *SimulationCheckpoint) GetHits() uint32 {
+	if x != nil {
+		return x.Hits
+	}
+	return 0
+}
+
 type BatchPlan struct {
 	state            protoimpl.MessageState `protogen:"open.v1"`
 	Version          uint32                 `protobuf:"varint,1,opt,name=version,proto3" json:"version,omitempty"`
@@ -1649,7 +2376,7 @@ type BatchPlan struct {
 
 func (x *BatchPlan) Reset() {
 	*x = BatchPlan{}
-	mi := &file_grid_v1_grid_proto_msgTypes[24]
+	mi := &file_grid_v1_grid_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1661,7 +2388,7 @@ func (x *BatchPlan) String() string {
 func (*BatchPlan) ProtoMessage() {}
 
 func (x *BatchPlan) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[24]
+	mi := &file_grid_v1_grid_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1674,7 +2401,7 @@ func (x *BatchPlan) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchPlan.ProtoReflect.Descriptor instead.
 func (*BatchPlan) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{24}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *BatchPlan) GetVersion() uint32 {
@@ -1716,7 +2443,7 @@ type BatchResult struct {
 
 func (x *BatchResult) Reset() {
 	*x = BatchResult{}
-	mi := &file_grid_v1_grid_proto_msgTypes[25]
+	mi := &file_grid_v1_grid_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1728,7 +2455,7 @@ func (x *BatchResult) String() string {
 func (*BatchResult) ProtoMessage() {}
 
 func (x *BatchResult) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[25]
+	mi := &file_grid_v1_grid_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1741,7 +2468,7 @@ func (x *BatchResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BatchResult.ProtoReflect.Descriptor instead.
 func (*BatchResult) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{25}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *BatchResult) GetVersion() uint32 {
@@ -1780,6 +2507,10 @@ type ReportRequest struct {
 	//	*ReportRequest_StructuredResult
 	//	*ReportRequest_CheckpointResult
 	//	*ReportRequest_Batch
+	//	*ReportRequest_VideoPercent
+	//	*ReportRequest_ExecutionUpdate
+	//	*ReportRequest_Simulation
+	//	*ReportRequest_RuntimeStage
 	Outcome       isReportRequest_Outcome `protobuf_oneof:"outcome"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1787,7 +2518,7 @@ type ReportRequest struct {
 
 func (x *ReportRequest) Reset() {
 	*x = ReportRequest{}
-	mi := &file_grid_v1_grid_proto_msgTypes[26]
+	mi := &file_grid_v1_grid_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1799,7 +2530,7 @@ func (x *ReportRequest) String() string {
 func (*ReportRequest) ProtoMessage() {}
 
 func (x *ReportRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[26]
+	mi := &file_grid_v1_grid_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1812,7 +2543,7 @@ func (x *ReportRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportRequest.ProtoReflect.Descriptor instead.
 func (*ReportRequest) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{26}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ReportRequest) GetTaskId() string {
@@ -1913,6 +2644,42 @@ func (x *ReportRequest) GetBatch() *BatchResult {
 	return nil
 }
 
+func (x *ReportRequest) GetVideoPercent() uint32 {
+	if x != nil {
+		if x, ok := x.Outcome.(*ReportRequest_VideoPercent); ok {
+			return x.VideoPercent
+		}
+	}
+	return 0
+}
+
+func (x *ReportRequest) GetExecutionUpdate() *ExecutionUpdate {
+	if x != nil {
+		if x, ok := x.Outcome.(*ReportRequest_ExecutionUpdate); ok {
+			return x.ExecutionUpdate
+		}
+	}
+	return nil
+}
+
+func (x *ReportRequest) GetSimulation() *SimulationCheckpoint {
+	if x != nil {
+		if x, ok := x.Outcome.(*ReportRequest_Simulation); ok {
+			return x.Simulation
+		}
+	}
+	return nil
+}
+
+func (x *ReportRequest) GetRuntimeStage() string {
+	if x != nil {
+		if x, ok := x.Outcome.(*ReportRequest_RuntimeStage); ok {
+			return x.RuntimeStage
+		}
+	}
+	return ""
+}
+
 type isReportRequest_Outcome interface {
 	isReportRequest_Outcome()
 }
@@ -1945,6 +2712,22 @@ type ReportRequest_Batch struct {
 	Batch *BatchResult `protobuf:"bytes,9,opt,name=batch,proto3,oneof"`
 }
 
+type ReportRequest_VideoPercent struct {
+	VideoPercent uint32 `protobuf:"varint,12,opt,name=video_percent,json=videoPercent,proto3,oneof"`
+}
+
+type ReportRequest_ExecutionUpdate struct {
+	ExecutionUpdate *ExecutionUpdate `protobuf:"bytes,13,opt,name=execution_update,json=executionUpdate,proto3,oneof"`
+}
+
+type ReportRequest_Simulation struct {
+	Simulation *SimulationCheckpoint `protobuf:"bytes,14,opt,name=simulation,proto3,oneof"`
+}
+
+type ReportRequest_RuntimeStage struct {
+	RuntimeStage string `protobuf:"bytes,15,opt,name=runtime_stage,json=runtimeStage,proto3,oneof"`
+}
+
 func (*ReportRequest_Lines) isReportRequest_Outcome() {}
 
 func (*ReportRequest_Failure) isReportRequest_Outcome() {}
@@ -1959,6 +2742,159 @@ func (*ReportRequest_CheckpointResult) isReportRequest_Outcome() {}
 
 func (*ReportRequest_Batch) isReportRequest_Outcome() {}
 
+func (*ReportRequest_VideoPercent) isReportRequest_Outcome() {}
+
+func (*ReportRequest_ExecutionUpdate) isReportRequest_Outcome() {}
+
+func (*ReportRequest_Simulation) isReportRequest_Outcome() {}
+
+func (*ReportRequest_RuntimeStage) isReportRequest_Outcome() {}
+
+// Best-effort, one-way observation. Sequence starts at one per attempt.
+type ExecutionUpdate struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Sequence      uint32                 `protobuf:"varint,1,opt,name=sequence,proto3" json:"sequence,omitempty"`
+	Samples       []*ExecutionSample     `protobuf:"bytes,2,rep,name=samples,proto3" json:"samples,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExecutionUpdate) Reset() {
+	*x = ExecutionUpdate{}
+	mi := &file_grid_v1_grid_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExecutionUpdate) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExecutionUpdate) ProtoMessage() {}
+
+func (x *ExecutionUpdate) ProtoReflect() protoreflect.Message {
+	mi := &file_grid_v1_grid_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExecutionUpdate.ProtoReflect.Descriptor instead.
+func (*ExecutionUpdate) Descriptor() ([]byte, []int) {
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *ExecutionUpdate) GetSequence() uint32 {
+	if x != nil {
+		return x.Sequence
+	}
+	return 0
+}
+
+func (x *ExecutionUpdate) GetSamples() []*ExecutionSample {
+	if x != nil {
+		return x.Samples
+	}
+	return nil
+}
+
+type ExecutionSample struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Kind          string                 `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Stage         string                 `protobuf:"bytes,2,opt,name=stage,proto3" json:"stage,omitempty"`
+	Text          string                 `protobuf:"bytes,3,opt,name=text,proto3" json:"text,omitempty"`
+	ExitCode      *int32                 `protobuf:"varint,4,opt,name=exit_code,json=exitCode,proto3,oneof" json:"exit_code,omitempty"`
+	CpuUsec       uint64                 `protobuf:"varint,5,opt,name=cpu_usec,json=cpuUsec,proto3" json:"cpu_usec,omitempty"`
+	MemoryBytes   uint64                 `protobuf:"varint,6,opt,name=memory_bytes,json=memoryBytes,proto3" json:"memory_bytes,omitempty"`
+	ElapsedUsec   uint64                 `protobuf:"varint,7,opt,name=elapsed_usec,json=elapsedUsec,proto3" json:"elapsed_usec,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ExecutionSample) Reset() {
+	*x = ExecutionSample{}
+	mi := &file_grid_v1_grid_proto_msgTypes[39]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ExecutionSample) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ExecutionSample) ProtoMessage() {}
+
+func (x *ExecutionSample) ProtoReflect() protoreflect.Message {
+	mi := &file_grid_v1_grid_proto_msgTypes[39]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ExecutionSample.ProtoReflect.Descriptor instead.
+func (*ExecutionSample) Descriptor() ([]byte, []int) {
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{39}
+}
+
+func (x *ExecutionSample) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *ExecutionSample) GetStage() string {
+	if x != nil {
+		return x.Stage
+	}
+	return ""
+}
+
+func (x *ExecutionSample) GetText() string {
+	if x != nil {
+		return x.Text
+	}
+	return ""
+}
+
+func (x *ExecutionSample) GetExitCode() int32 {
+	if x != nil && x.ExitCode != nil {
+		return *x.ExitCode
+	}
+	return 0
+}
+
+func (x *ExecutionSample) GetCpuUsec() uint64 {
+	if x != nil {
+		return x.CpuUsec
+	}
+	return 0
+}
+
+func (x *ExecutionSample) GetMemoryBytes() uint64 {
+	if x != nil {
+		return x.MemoryBytes
+	}
+	return 0
+}
+
+func (x *ExecutionSample) GetElapsedUsec() uint64 {
+	if x != nil {
+		return x.ElapsedUsec
+	}
+	return 0
+}
+
 type Failure struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	Retryable      bool                   `protobuf:"varint,1,opt,name=retryable,proto3" json:"retryable,omitempty"`
@@ -1969,7 +2905,7 @@ type Failure struct {
 
 func (x *Failure) Reset() {
 	*x = Failure{}
-	mi := &file_grid_v1_grid_proto_msgTypes[27]
+	mi := &file_grid_v1_grid_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1981,7 +2917,7 @@ func (x *Failure) String() string {
 func (*Failure) ProtoMessage() {}
 
 func (x *Failure) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[27]
+	mi := &file_grid_v1_grid_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1994,7 +2930,7 @@ func (x *Failure) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Failure.ProtoReflect.Descriptor instead.
 func (*Failure) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{27}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *Failure) GetRetryable() bool {
@@ -2019,7 +2955,7 @@ type ReportResponse struct {
 
 func (x *ReportResponse) Reset() {
 	*x = ReportResponse{}
-	mi := &file_grid_v1_grid_proto_msgTypes[28]
+	mi := &file_grid_v1_grid_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2031,7 +2967,7 @@ func (x *ReportResponse) String() string {
 func (*ReportResponse) ProtoMessage() {}
 
 func (x *ReportResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_grid_v1_grid_proto_msgTypes[28]
+	mi := &file_grid_v1_grid_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2044,14 +2980,41 @@ func (x *ReportResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportResponse.ProtoReflect.Descriptor instead.
 func (*ReportResponse) Descriptor() ([]byte, []int) {
-	return file_grid_v1_grid_proto_rawDescGZIP(), []int{28}
+	return file_grid_v1_grid_proto_rawDescGZIP(), []int{41}
 }
 
 var File_grid_v1_grid_proto protoreflect.FileDescriptor
 
 const file_grid_v1_grid_proto_rawDesc = "" +
 	"\n" +
-	"\x12grid/v1/grid.proto\x12\agrid.v1\"\x8b\x01\n" +
+	"\x12grid/v1/grid.proto\x12\agrid.v1\"b\n" +
+	"\x12CommitVideoRequest\x12.\n" +
+	"\x06header\x18\x01 \x01(\v2\x14.grid.v1.VideoHeaderH\x00R\x06header\x12\x14\n" +
+	"\x04data\x18\x02 \x01(\fH\x00R\x04dataB\x06\n" +
+	"\x04part\"\x9d\x01\n" +
+	"\vVideoHeader\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
+	"\blease_id\x18\x02 \x01(\tR\aleaseId\x12\x1d\n" +
+	"\n" +
+	"attempt_id\x18\x03 \x01(\tR\tattemptId\x12#\n" +
+	"\rfencing_token\x18\x04 \x01(\rR\ffencingToken\x12\x16\n" +
+	"\x06result\x18\x05 \x01(\fR\x06result\"\x15\n" +
+	"\x13CommitVideoResponse\"\x99\x01\n" +
+	"\x16ReviewWorkloadsRequest\x12\x1b\n" +
+	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1a\n" +
+	"\bdecision\x18\x02 \x01(\tR\bdecision\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x03 \x01(\tR\trequestId\x12'\n" +
+	"\x0fapproval_sha256\x18\x04 \x01(\tR\x0eapprovalSha256\"@\n" +
+	"\x17ReviewWorkloadsResponse\x12%\n" +
+	"\x0einventory_json\x18\x01 \x01(\fR\rinventoryJson\"|\n" +
+	"\x15DownloadReviewRequest\x12\x1b\n" +
+	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1d\n" +
+	"\n" +
+	"request_id\x18\x02 \x01(\tR\trequestId\x12'\n" +
+	"\x0fapproval_sha256\x18\x03 \x01(\tR\x0eapprovalSha256\",\n" +
+	"\x16DownloadReviewResponse\x12\x12\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\"\x8b\x01\n" +
 	"\x11FetchInputRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
 	"\blease_id\x18\x02 \x01(\tR\aleaseId\x12\x1d\n" +
@@ -2104,7 +3067,30 @@ const file_grid_v1_grid_proto_rawDesc = "" +
 	"\n" +
 	"session_id\x18\x02 \x01(\tR\tsessionId\x122\n" +
 	"\aprofile\x18\x03 \x01(\v2\x18.grid.v1.HardwareProfileR\aprofile\"\x19\n" +
-	"\x17ReportTelemetryResponse\"\v\n" +
+	"\x17ReportTelemetryResponse\"\xd6\x01\n" +
+	" ReportRuntimeCapabilitiesRequest\x12\x1b\n" +
+	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1d\n" +
+	"\n" +
+	"session_id\x18\x02 \x01(\tR\tsessionId\x126\n" +
+	"\bprofiles\x18\x03 \x03(\v2\x1a.grid.v1.RuntimeCapabilityR\bprofiles\x12\x1d\n" +
+	"\n" +
+	"used_bytes\x18\x04 \x01(\x03R\tusedBytes\x12\x1f\n" +
+	"\vlimit_bytes\x18\x05 \x01(\x03R\n" +
+	"limitBytes\"\xe9\x02\n" +
+	"\x11RuntimeCapability\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x19\n" +
+	"\bimage_id\x18\x02 \x01(\tR\aimageId\x12\x16\n" +
+	"\x06status\x18\x03 \x01(\tR\x06status\x12\x18\n" +
+	"\aversion\x18\x04 \x01(\tR\aversion\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x05 \x01(\x03R\tsizeBytes\x12-\n" +
+	"\x12image_architecture\x18\x06 \x01(\tR\x11imageArchitecture\x122\n" +
+	"\x15ready_approval_sha256\x18\a \x01(\tR\x13readyApprovalSha256\x12#\n" +
+	"\rproject_bytes\x18\b \x01(\x03R\fprojectBytes\x12)\n" +
+	"\x10dependency_count\x18\t \x01(\rR\x0fdependencyCount\x12!\n" +
+	"\fbuild_cached\x18\n" +
+	" \x01(\bR\vbuildCached\"#\n" +
+	"!ReportRuntimeCapabilitiesResponse\"\v\n" +
 	"\tHeartbeat\"\xe6\x01\n" +
 	"\x13WorkerStreamRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1d\n" +
@@ -2159,7 +3145,7 @@ const file_grid_v1_grid_proto_rawDesc = "" +
 	"\tcpu_slots\x18\x01 \x01(\rR\bcpuSlots\x12\x1d\n" +
 	"\n" +
 	"memory_mib\x18\x02 \x01(\rR\tmemoryMib\x12)\n" +
-	"\x10concurrent_tasks\x18\x03 \x01(\rR\x0fconcurrentTasks\"\x95\x02\n" +
+	"\x10concurrent_tasks\x18\x03 \x01(\rR\x0fconcurrentTasks\"\xbc\x02\n" +
 	"\fClaimRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1b\n" +
 	"\tcpu_slots\x18\x02 \x01(\rR\bcpuSlots\x12\x1d\n" +
@@ -2169,11 +3155,12 @@ const file_grid_v1_grid_proto_rawDesc = "" +
 	"session_id\x18\x04 \x01(\tR\tsessionId\x123\n" +
 	"\x15predefined_operations\x18\x05 \x01(\bR\x14predefinedOperations\x12-\n" +
 	"\x12checkpoint_version\x18\x06 \x01(\rR\x11checkpointVersion\x12)\n" +
-	"\x10supports_fencing\x18\a \x01(\bR\x0fsupportsFencing\"D\n" +
+	"\x10supports_fencing\x18\a \x01(\bR\x0fsupportsFencing\x12%\n" +
+	"\x0eproject_sha256\x18\b \x01(\tR\rprojectSha256\"D\n" +
 	"\rClaimResponse\x123\n" +
 	"\n" +
 	"assignment\x18\x01 \x01(\v2\x13.grid.v1.AssignmentR\n" +
-	"assignment\"\xe7\x02\n" +
+	"assignment\"\xcd\x03\n" +
 	"\n" +
 	"Assignment\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
@@ -2188,7 +3175,15 @@ const file_grid_v1_grid_proto_rawDesc = "" +
 	"batch_plan\x18\b \x01(\v2\x12.grid.v1.BatchPlanR\tbatchPlan\x12'\n" +
 	"\x0fretry_available\x18\t \x01(\bR\x0eretryAvailable\x12#\n" +
 	"\rfencing_token\x18\n" +
-	" \x01(\rR\ffencingToken\"\x89\x01\n" +
+	" \x01(\rR\ffencingToken\x12%\n" +
+	"\x0eproject_sha256\x18\v \x01(\tR\rprojectSha256\x12=\n" +
+	"\n" +
+	"simulation\x18\f \x01(\v2\x1d.grid.v1.SimulationCheckpointR\n" +
+	"simulation\"^\n" +
+	"\x14SimulationCheckpoint\x12\x18\n" +
+	"\aversion\x18\x01 \x01(\rR\aversion\x12\x18\n" +
+	"\asamples\x18\x02 \x01(\rR\asamples\x12\x12\n" +
+	"\x04hits\x18\x03 \x01(\rR\x04hits\"\x89\x01\n" +
 	"\tBatchPlan\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x12\n" +
 	"\x04ends\x18\x02 \x03(\x03R\x04ends\x12!\n" +
@@ -2197,7 +3192,7 @@ const file_grid_v1_grid_proto_rawDesc = "" +
 	"\vBatchResult\x12\x18\n" +
 	"\aversion\x18\x01 \x01(\rR\aversion\x12\x18\n" +
 	"\aordinal\x18\x02 \x01(\rR\aordinal\x12\x16\n" +
-	"\x06output\x18\x03 \x01(\fR\x06output\"\xad\x03\n" +
+	"\x06output\x18\x03 \x01(\fR\x06output\"\x83\x05\n" +
 	"\rReportRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
 	"\blease_id\x18\x02 \x01(\tR\aleaseId\x12\x1d\n" +
@@ -2211,8 +3206,27 @@ const file_grid_v1_grid_proto_rawDesc = "" +
 	"\x10checkpoint_lines\x18\x06 \x01(\x03H\x00R\x0fcheckpointLines\x12-\n" +
 	"\x11structured_result\x18\a \x01(\fH\x00R\x10structuredResult\x12-\n" +
 	"\x11checkpoint_result\x18\b \x01(\fH\x00R\x10checkpointResult\x12,\n" +
-	"\x05batch\x18\t \x01(\v2\x14.grid.v1.BatchResultH\x00R\x05batchB\t\n" +
-	"\aoutcome\"f\n" +
+	"\x05batch\x18\t \x01(\v2\x14.grid.v1.BatchResultH\x00R\x05batch\x12%\n" +
+	"\rvideo_percent\x18\f \x01(\rH\x00R\fvideoPercent\x12E\n" +
+	"\x10execution_update\x18\r \x01(\v2\x18.grid.v1.ExecutionUpdateH\x00R\x0fexecutionUpdate\x12?\n" +
+	"\n" +
+	"simulation\x18\x0e \x01(\v2\x1d.grid.v1.SimulationCheckpointH\x00R\n" +
+	"simulation\x12%\n" +
+	"\rruntime_stage\x18\x0f \x01(\tH\x00R\fruntimeStageB\t\n" +
+	"\aoutcome\"a\n" +
+	"\x0fExecutionUpdate\x12\x1a\n" +
+	"\bsequence\x18\x01 \x01(\rR\bsequence\x122\n" +
+	"\asamples\x18\x02 \x03(\v2\x18.grid.v1.ExecutionSampleR\asamples\"\xe0\x01\n" +
+	"\x0fExecutionSample\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x14\n" +
+	"\x05stage\x18\x02 \x01(\tR\x05stage\x12\x12\n" +
+	"\x04text\x18\x03 \x01(\tR\x04text\x12 \n" +
+	"\texit_code\x18\x04 \x01(\x05H\x00R\bexitCode\x88\x01\x01\x12\x19\n" +
+	"\bcpu_usec\x18\x05 \x01(\x04R\acpuUsec\x12!\n" +
+	"\fmemory_bytes\x18\x06 \x01(\x04R\vmemoryBytes\x12!\n" +
+	"\felapsed_usec\x18\a \x01(\x04R\velapsedUsecB\f\n" +
+	"\n" +
+	"_exit_code\"f\n" +
 	"\aFailure\x12\x1c\n" +
 	"\tretryable\x18\x01 \x01(\bR\tretryable\x12=\n" +
 	"\x0eclassification\x18\x02 \x01(\x0e2\x15.grid.v1.FailureClassR\x0eclassification\"\x10\n" +
@@ -2230,19 +3244,23 @@ const file_grid_v1_grid_proto_rawDesc = "" +
 	"\x16FAILURE_CLASS_TRANSFER\x10\x03\x12\x1f\n" +
 	"\x1bFAILURE_CLASS_INVALID_INPUT\x10\x04\x12 \n" +
 	"\x1cFAILURE_CLASS_RESOURCE_LIMIT\x10\x05\x12\x1e\n" +
-	"\x1aFAILURE_CLASS_POWER_POLICY\x10\x062\xd0\x05\n" +
-	"\vGridService\x129\n" +
+	"\x1aFAILURE_CLASS_POWER_POLICY\x10\x062\xbb\b\n" +
+	"\vGridService\x12T\n" +
+	"\x0fReviewWorkloads\x12\x1f.grid.v1.ReviewWorkloadsRequest\x1a .grid.v1.ReviewWorkloadsResponse\x12S\n" +
+	"\x0eDownloadReview\x12\x1e.grid.v1.DownloadReviewRequest\x1a\x1f.grid.v1.DownloadReviewResponse0\x01\x129\n" +
 	"\x06Submit\x12\x16.grid.v1.SubmitRequest\x1a\x17.grid.v1.SubmitResponse\x12<\n" +
 	"\aInspect\x12\x17.grid.v1.InspectRequest\x1a\x18.grid.v1.InspectResponse\x129\n" +
 	"\x06Cancel\x12\x16.grid.v1.CancelRequest\x1a\x17.grid.v1.CancelResponse\x12Q\n" +
 	"\x0eRegisterWorker\x12\x1e.grid.v1.RegisterWorkerRequest\x1a\x1f.grid.v1.RegisterWorkerResponse\x12W\n" +
-	"\x10UnregisterWorker\x12 .grid.v1.UnregisterWorkerRequest\x1a!.grid.v1.UnregisterWorkerResponse\x12T\n" +
+	"\x10UnregisterWorker\x12 .grid.v1.UnregisterWorkerRequest\x1a!.grid.v1.UnregisterWorkerResponse\x12r\n" +
+	"\x19ReportRuntimeCapabilities\x12).grid.v1.ReportRuntimeCapabilitiesRequest\x1a*.grid.v1.ReportRuntimeCapabilitiesResponse\x12T\n" +
 	"\x0fReportTelemetry\x12\x1f.grid.v1.ReportTelemetryRequest\x1a .grid.v1.ReportTelemetryResponse\x12O\n" +
 	"\fWorkerStream\x12\x1c.grid.v1.WorkerStreamRequest\x1a\x1d.grid.v1.WorkerStreamResponse(\x010\x01\x126\n" +
 	"\x05Claim\x12\x15.grid.v1.ClaimRequest\x1a\x16.grid.v1.ClaimResponse\x129\n" +
 	"\x06Report\x12\x16.grid.v1.ReportRequest\x1a\x17.grid.v1.ReportResponse\x12G\n" +
 	"\n" +
-	"FetchInput\x12\x1a.grid.v1.FetchInputRequest\x1a\x1b.grid.v1.FetchInputResponse0\x01B$Z\"grid.local/grid/gen/grid/v1;gridv1b\x06proto3"
+	"FetchInput\x12\x1a.grid.v1.FetchInputRequest\x1a\x1b.grid.v1.FetchInputResponse0\x01\x12J\n" +
+	"\vCommitVideo\x12\x1b.grid.v1.CommitVideoRequest\x1a\x1c.grid.v1.CommitVideoResponse(\x01B$Z\"grid.local/grid/gen/grid/v1;gridv1b\x06proto3"
 
 var (
 	file_grid_v1_grid_proto_rawDescOnce sync.Once
@@ -2257,78 +3275,105 @@ func file_grid_v1_grid_proto_rawDescGZIP() []byte {
 }
 
 var file_grid_v1_grid_proto_enumTypes = make([]protoimpl.EnumInfo, 2)
-var file_grid_v1_grid_proto_msgTypes = make([]protoimpl.MessageInfo, 29)
+var file_grid_v1_grid_proto_msgTypes = make([]protoimpl.MessageInfo, 42)
 var file_grid_v1_grid_proto_goTypes = []any{
-	(PowerParticipation)(0),          // 0: grid.v1.PowerParticipation
-	(FailureClass)(0),                // 1: grid.v1.FailureClass
-	(*FetchInputRequest)(nil),        // 2: grid.v1.FetchInputRequest
-	(*FetchInputResponse)(nil),       // 3: grid.v1.FetchInputResponse
-	(*SubmitRequest)(nil),            // 4: grid.v1.SubmitRequest
-	(*SubmitResponse)(nil),           // 5: grid.v1.SubmitResponse
-	(*InspectRequest)(nil),           // 6: grid.v1.InspectRequest
-	(*InspectResponse)(nil),          // 7: grid.v1.InspectResponse
-	(*CancelRequest)(nil),            // 8: grid.v1.CancelRequest
-	(*CancelResponse)(nil),           // 9: grid.v1.CancelResponse
-	(*RegisterWorkerRequest)(nil),    // 10: grid.v1.RegisterWorkerRequest
-	(*RegisterWorkerResponse)(nil),   // 11: grid.v1.RegisterWorkerResponse
-	(*UnregisterWorkerRequest)(nil),  // 12: grid.v1.UnregisterWorkerRequest
-	(*UnregisterWorkerResponse)(nil), // 13: grid.v1.UnregisterWorkerResponse
-	(*ReportTelemetryRequest)(nil),   // 14: grid.v1.ReportTelemetryRequest
-	(*ReportTelemetryResponse)(nil),  // 15: grid.v1.ReportTelemetryResponse
-	(*Heartbeat)(nil),                // 16: grid.v1.Heartbeat
-	(*WorkerStreamRequest)(nil),      // 17: grid.v1.WorkerStreamRequest
-	(*WorkerStreamResponse)(nil),     // 18: grid.v1.WorkerStreamResponse
-	(*HardwareProfile)(nil),          // 19: grid.v1.HardwareProfile
-	(*GpuInventory)(nil),             // 20: grid.v1.GpuInventory
-	(*Gpu)(nil),                      // 21: grid.v1.Gpu
-	(*ContributionLimits)(nil),       // 22: grid.v1.ContributionLimits
-	(*ClaimRequest)(nil),             // 23: grid.v1.ClaimRequest
-	(*ClaimResponse)(nil),            // 24: grid.v1.ClaimResponse
-	(*Assignment)(nil),               // 25: grid.v1.Assignment
-	(*BatchPlan)(nil),                // 26: grid.v1.BatchPlan
-	(*BatchResult)(nil),              // 27: grid.v1.BatchResult
-	(*ReportRequest)(nil),            // 28: grid.v1.ReportRequest
-	(*Failure)(nil),                  // 29: grid.v1.Failure
-	(*ReportResponse)(nil),           // 30: grid.v1.ReportResponse
+	(PowerParticipation)(0),                   // 0: grid.v1.PowerParticipation
+	(FailureClass)(0),                         // 1: grid.v1.FailureClass
+	(*CommitVideoRequest)(nil),                // 2: grid.v1.CommitVideoRequest
+	(*VideoHeader)(nil),                       // 3: grid.v1.VideoHeader
+	(*CommitVideoResponse)(nil),               // 4: grid.v1.CommitVideoResponse
+	(*ReviewWorkloadsRequest)(nil),            // 5: grid.v1.ReviewWorkloadsRequest
+	(*ReviewWorkloadsResponse)(nil),           // 6: grid.v1.ReviewWorkloadsResponse
+	(*DownloadReviewRequest)(nil),             // 7: grid.v1.DownloadReviewRequest
+	(*DownloadReviewResponse)(nil),            // 8: grid.v1.DownloadReviewResponse
+	(*FetchInputRequest)(nil),                 // 9: grid.v1.FetchInputRequest
+	(*FetchInputResponse)(nil),                // 10: grid.v1.FetchInputResponse
+	(*SubmitRequest)(nil),                     // 11: grid.v1.SubmitRequest
+	(*SubmitResponse)(nil),                    // 12: grid.v1.SubmitResponse
+	(*InspectRequest)(nil),                    // 13: grid.v1.InspectRequest
+	(*InspectResponse)(nil),                   // 14: grid.v1.InspectResponse
+	(*CancelRequest)(nil),                     // 15: grid.v1.CancelRequest
+	(*CancelResponse)(nil),                    // 16: grid.v1.CancelResponse
+	(*RegisterWorkerRequest)(nil),             // 17: grid.v1.RegisterWorkerRequest
+	(*RegisterWorkerResponse)(nil),            // 18: grid.v1.RegisterWorkerResponse
+	(*UnregisterWorkerRequest)(nil),           // 19: grid.v1.UnregisterWorkerRequest
+	(*UnregisterWorkerResponse)(nil),          // 20: grid.v1.UnregisterWorkerResponse
+	(*ReportTelemetryRequest)(nil),            // 21: grid.v1.ReportTelemetryRequest
+	(*ReportTelemetryResponse)(nil),           // 22: grid.v1.ReportTelemetryResponse
+	(*ReportRuntimeCapabilitiesRequest)(nil),  // 23: grid.v1.ReportRuntimeCapabilitiesRequest
+	(*RuntimeCapability)(nil),                 // 24: grid.v1.RuntimeCapability
+	(*ReportRuntimeCapabilitiesResponse)(nil), // 25: grid.v1.ReportRuntimeCapabilitiesResponse
+	(*Heartbeat)(nil),                         // 26: grid.v1.Heartbeat
+	(*WorkerStreamRequest)(nil),               // 27: grid.v1.WorkerStreamRequest
+	(*WorkerStreamResponse)(nil),              // 28: grid.v1.WorkerStreamResponse
+	(*HardwareProfile)(nil),                   // 29: grid.v1.HardwareProfile
+	(*GpuInventory)(nil),                      // 30: grid.v1.GpuInventory
+	(*Gpu)(nil),                               // 31: grid.v1.Gpu
+	(*ContributionLimits)(nil),                // 32: grid.v1.ContributionLimits
+	(*ClaimRequest)(nil),                      // 33: grid.v1.ClaimRequest
+	(*ClaimResponse)(nil),                     // 34: grid.v1.ClaimResponse
+	(*Assignment)(nil),                        // 35: grid.v1.Assignment
+	(*SimulationCheckpoint)(nil),              // 36: grid.v1.SimulationCheckpoint
+	(*BatchPlan)(nil),                         // 37: grid.v1.BatchPlan
+	(*BatchResult)(nil),                       // 38: grid.v1.BatchResult
+	(*ReportRequest)(nil),                     // 39: grid.v1.ReportRequest
+	(*ExecutionUpdate)(nil),                   // 40: grid.v1.ExecutionUpdate
+	(*ExecutionSample)(nil),                   // 41: grid.v1.ExecutionSample
+	(*Failure)(nil),                           // 42: grid.v1.Failure
+	(*ReportResponse)(nil),                    // 43: grid.v1.ReportResponse
 }
 var file_grid_v1_grid_proto_depIdxs = []int32{
-	19, // 0: grid.v1.ReportTelemetryRequest.profile:type_name -> grid.v1.HardwareProfile
-	16, // 1: grid.v1.WorkerStreamRequest.heartbeat:type_name -> grid.v1.Heartbeat
-	19, // 2: grid.v1.WorkerStreamRequest.telemetry:type_name -> grid.v1.HardwareProfile
-	20, // 3: grid.v1.HardwareProfile.gpus:type_name -> grid.v1.GpuInventory
-	22, // 4: grid.v1.HardwareProfile.limits:type_name -> grid.v1.ContributionLimits
-	0,  // 5: grid.v1.HardwareProfile.power_participation:type_name -> grid.v1.PowerParticipation
-	21, // 6: grid.v1.GpuInventory.devices:type_name -> grid.v1.Gpu
-	25, // 7: grid.v1.ClaimResponse.assignment:type_name -> grid.v1.Assignment
-	26, // 8: grid.v1.Assignment.batch_plan:type_name -> grid.v1.BatchPlan
-	29, // 9: grid.v1.ReportRequest.failure:type_name -> grid.v1.Failure
-	27, // 10: grid.v1.ReportRequest.batch:type_name -> grid.v1.BatchResult
-	1,  // 11: grid.v1.Failure.classification:type_name -> grid.v1.FailureClass
-	4,  // 12: grid.v1.GridService.Submit:input_type -> grid.v1.SubmitRequest
-	6,  // 13: grid.v1.GridService.Inspect:input_type -> grid.v1.InspectRequest
-	8,  // 14: grid.v1.GridService.Cancel:input_type -> grid.v1.CancelRequest
-	10, // 15: grid.v1.GridService.RegisterWorker:input_type -> grid.v1.RegisterWorkerRequest
-	12, // 16: grid.v1.GridService.UnregisterWorker:input_type -> grid.v1.UnregisterWorkerRequest
-	14, // 17: grid.v1.GridService.ReportTelemetry:input_type -> grid.v1.ReportTelemetryRequest
-	17, // 18: grid.v1.GridService.WorkerStream:input_type -> grid.v1.WorkerStreamRequest
-	23, // 19: grid.v1.GridService.Claim:input_type -> grid.v1.ClaimRequest
-	28, // 20: grid.v1.GridService.Report:input_type -> grid.v1.ReportRequest
-	2,  // 21: grid.v1.GridService.FetchInput:input_type -> grid.v1.FetchInputRequest
-	5,  // 22: grid.v1.GridService.Submit:output_type -> grid.v1.SubmitResponse
-	7,  // 23: grid.v1.GridService.Inspect:output_type -> grid.v1.InspectResponse
-	9,  // 24: grid.v1.GridService.Cancel:output_type -> grid.v1.CancelResponse
-	11, // 25: grid.v1.GridService.RegisterWorker:output_type -> grid.v1.RegisterWorkerResponse
-	13, // 26: grid.v1.GridService.UnregisterWorker:output_type -> grid.v1.UnregisterWorkerResponse
-	15, // 27: grid.v1.GridService.ReportTelemetry:output_type -> grid.v1.ReportTelemetryResponse
-	18, // 28: grid.v1.GridService.WorkerStream:output_type -> grid.v1.WorkerStreamResponse
-	24, // 29: grid.v1.GridService.Claim:output_type -> grid.v1.ClaimResponse
-	30, // 30: grid.v1.GridService.Report:output_type -> grid.v1.ReportResponse
-	3,  // 31: grid.v1.GridService.FetchInput:output_type -> grid.v1.FetchInputResponse
-	22, // [22:32] is the sub-list for method output_type
-	12, // [12:22] is the sub-list for method input_type
-	12, // [12:12] is the sub-list for extension type_name
-	12, // [12:12] is the sub-list for extension extendee
-	0,  // [0:12] is the sub-list for field type_name
+	3,  // 0: grid.v1.CommitVideoRequest.header:type_name -> grid.v1.VideoHeader
+	29, // 1: grid.v1.ReportTelemetryRequest.profile:type_name -> grid.v1.HardwareProfile
+	24, // 2: grid.v1.ReportRuntimeCapabilitiesRequest.profiles:type_name -> grid.v1.RuntimeCapability
+	26, // 3: grid.v1.WorkerStreamRequest.heartbeat:type_name -> grid.v1.Heartbeat
+	29, // 4: grid.v1.WorkerStreamRequest.telemetry:type_name -> grid.v1.HardwareProfile
+	30, // 5: grid.v1.HardwareProfile.gpus:type_name -> grid.v1.GpuInventory
+	32, // 6: grid.v1.HardwareProfile.limits:type_name -> grid.v1.ContributionLimits
+	0,  // 7: grid.v1.HardwareProfile.power_participation:type_name -> grid.v1.PowerParticipation
+	31, // 8: grid.v1.GpuInventory.devices:type_name -> grid.v1.Gpu
+	35, // 9: grid.v1.ClaimResponse.assignment:type_name -> grid.v1.Assignment
+	37, // 10: grid.v1.Assignment.batch_plan:type_name -> grid.v1.BatchPlan
+	36, // 11: grid.v1.Assignment.simulation:type_name -> grid.v1.SimulationCheckpoint
+	42, // 12: grid.v1.ReportRequest.failure:type_name -> grid.v1.Failure
+	38, // 13: grid.v1.ReportRequest.batch:type_name -> grid.v1.BatchResult
+	40, // 14: grid.v1.ReportRequest.execution_update:type_name -> grid.v1.ExecutionUpdate
+	36, // 15: grid.v1.ReportRequest.simulation:type_name -> grid.v1.SimulationCheckpoint
+	41, // 16: grid.v1.ExecutionUpdate.samples:type_name -> grid.v1.ExecutionSample
+	1,  // 17: grid.v1.Failure.classification:type_name -> grid.v1.FailureClass
+	5,  // 18: grid.v1.GridService.ReviewWorkloads:input_type -> grid.v1.ReviewWorkloadsRequest
+	7,  // 19: grid.v1.GridService.DownloadReview:input_type -> grid.v1.DownloadReviewRequest
+	11, // 20: grid.v1.GridService.Submit:input_type -> grid.v1.SubmitRequest
+	13, // 21: grid.v1.GridService.Inspect:input_type -> grid.v1.InspectRequest
+	15, // 22: grid.v1.GridService.Cancel:input_type -> grid.v1.CancelRequest
+	17, // 23: grid.v1.GridService.RegisterWorker:input_type -> grid.v1.RegisterWorkerRequest
+	19, // 24: grid.v1.GridService.UnregisterWorker:input_type -> grid.v1.UnregisterWorkerRequest
+	23, // 25: grid.v1.GridService.ReportRuntimeCapabilities:input_type -> grid.v1.ReportRuntimeCapabilitiesRequest
+	21, // 26: grid.v1.GridService.ReportTelemetry:input_type -> grid.v1.ReportTelemetryRequest
+	27, // 27: grid.v1.GridService.WorkerStream:input_type -> grid.v1.WorkerStreamRequest
+	33, // 28: grid.v1.GridService.Claim:input_type -> grid.v1.ClaimRequest
+	39, // 29: grid.v1.GridService.Report:input_type -> grid.v1.ReportRequest
+	9,  // 30: grid.v1.GridService.FetchInput:input_type -> grid.v1.FetchInputRequest
+	2,  // 31: grid.v1.GridService.CommitVideo:input_type -> grid.v1.CommitVideoRequest
+	6,  // 32: grid.v1.GridService.ReviewWorkloads:output_type -> grid.v1.ReviewWorkloadsResponse
+	8,  // 33: grid.v1.GridService.DownloadReview:output_type -> grid.v1.DownloadReviewResponse
+	12, // 34: grid.v1.GridService.Submit:output_type -> grid.v1.SubmitResponse
+	14, // 35: grid.v1.GridService.Inspect:output_type -> grid.v1.InspectResponse
+	16, // 36: grid.v1.GridService.Cancel:output_type -> grid.v1.CancelResponse
+	18, // 37: grid.v1.GridService.RegisterWorker:output_type -> grid.v1.RegisterWorkerResponse
+	20, // 38: grid.v1.GridService.UnregisterWorker:output_type -> grid.v1.UnregisterWorkerResponse
+	25, // 39: grid.v1.GridService.ReportRuntimeCapabilities:output_type -> grid.v1.ReportRuntimeCapabilitiesResponse
+	22, // 40: grid.v1.GridService.ReportTelemetry:output_type -> grid.v1.ReportTelemetryResponse
+	28, // 41: grid.v1.GridService.WorkerStream:output_type -> grid.v1.WorkerStreamResponse
+	34, // 42: grid.v1.GridService.Claim:output_type -> grid.v1.ClaimResponse
+	43, // 43: grid.v1.GridService.Report:output_type -> grid.v1.ReportResponse
+	10, // 44: grid.v1.GridService.FetchInput:output_type -> grid.v1.FetchInputResponse
+	4,  // 45: grid.v1.GridService.CommitVideo:output_type -> grid.v1.CommitVideoResponse
+	32, // [32:46] is the sub-list for method output_type
+	18, // [18:32] is the sub-list for method input_type
+	18, // [18:18] is the sub-list for extension type_name
+	18, // [18:18] is the sub-list for extension extendee
+	0,  // [0:18] is the sub-list for field type_name
 }
 
 func init() { file_grid_v1_grid_proto_init() }
@@ -2336,14 +3381,18 @@ func file_grid_v1_grid_proto_init() {
 	if File_grid_v1_grid_proto != nil {
 		return
 	}
-	file_grid_v1_grid_proto_msgTypes[8].OneofWrappers = []any{}
-	file_grid_v1_grid_proto_msgTypes[15].OneofWrappers = []any{
+	file_grid_v1_grid_proto_msgTypes[0].OneofWrappers = []any{
+		(*CommitVideoRequest_Header)(nil),
+		(*CommitVideoRequest_Data)(nil),
+	}
+	file_grid_v1_grid_proto_msgTypes[15].OneofWrappers = []any{}
+	file_grid_v1_grid_proto_msgTypes[25].OneofWrappers = []any{
 		(*WorkerStreamRequest_Heartbeat)(nil),
 		(*WorkerStreamRequest_Telemetry)(nil),
 	}
-	file_grid_v1_grid_proto_msgTypes[17].OneofWrappers = []any{}
-	file_grid_v1_grid_proto_msgTypes[19].OneofWrappers = []any{}
-	file_grid_v1_grid_proto_msgTypes[26].OneofWrappers = []any{
+	file_grid_v1_grid_proto_msgTypes[27].OneofWrappers = []any{}
+	file_grid_v1_grid_proto_msgTypes[29].OneofWrappers = []any{}
+	file_grid_v1_grid_proto_msgTypes[37].OneofWrappers = []any{
 		(*ReportRequest_Lines)(nil),
 		(*ReportRequest_Failure)(nil),
 		(*ReportRequest_Started)(nil),
@@ -2351,14 +3400,19 @@ func file_grid_v1_grid_proto_init() {
 		(*ReportRequest_StructuredResult)(nil),
 		(*ReportRequest_CheckpointResult)(nil),
 		(*ReportRequest_Batch)(nil),
+		(*ReportRequest_VideoPercent)(nil),
+		(*ReportRequest_ExecutionUpdate)(nil),
+		(*ReportRequest_Simulation)(nil),
+		(*ReportRequest_RuntimeStage)(nil),
 	}
+	file_grid_v1_grid_proto_msgTypes[39].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_grid_v1_grid_proto_rawDesc), len(file_grid_v1_grid_proto_rawDesc)),
 			NumEnums:      2,
-			NumMessages:   29,
+			NumMessages:   42,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

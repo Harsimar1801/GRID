@@ -1,0 +1,262 @@
+.inner {
+  display: grid;
+  grid-template-columns: 225px minmax(0, 760px);
+  gap: 8%;
+  padding: 76px 0 102px;
+}
+.inner.wide {
+  display: block;
+  max-width: 970px;
+}
+aside nav {
+  position: sticky;
+  top: 36px;
+  display: grid;
+  gap: 5px;
+}
+aside a {
+  padding: 9px 15px;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1.4;
+  border-left: 2px solid var(--line);
+}
+aside a[aria-current] {
+  border-color: var(--mint);
+  color: var(--mint);
+  background: #12211f;
+}
+article {
+  min-width: 0;
+  font-size: 1.055rem;
+  overflow-wrap: anywhere;
+}
+article .lead {
+  margin: 18px 0 36px;
+  max-width: 40em;
+  font-size: 1.18rem;
+  line-height: 1.6;
+}
+article h2 {
+  margin: 46px 0 16px;
+}
+article p + p,
+article ol + p,
+article ul + p {
+  margin-top: 17px;
+}
+article strong,
+article dt,
+article summary {
+  font-weight: 570;
+  color: var(--ink);
+}
+article li {
+  padding-left: 0.35rem;
+  margin: 0.65em 0;
+}
+article li::marker {
+  color: var(--mint);
+}
+article ol,
+article ul {
+  padding-left: 1.35rem;
+}
+article p a {
+  color: var(--mint);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+article p a:hover {
+  color: #b9ffe0;
+}
+article .notice {
+  border-left: 2px solid #45bd91;
+  padding: 13px 20px;
+  background: #111e1d;
+  font-size: 0.97rem;
+  color: #c6d8d4;
+}
+pre,
+code {
+  font: 0.92em/1.6 var(--mono);
+  color: #c3eedf;
+  background: #151f22;
+}
+code {
+  padding: 1px 4px;
+  border-radius: 4px;
+}
+pre {
+  margin: 1.15em 0;
+  border: 1px solid #2f4142;
+  border-radius: 8px;
+  padding: 16px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+article figure {
+  border: 1px solid var(--line);
+  background: #0f1418;
+  border-radius: 12px;
+  padding: 0 5% 25px;
+}
+article .cluster {
+  width: 100%;
+  margin: auto;
+}
+figcaption {
+  color: var(--dim);
+  font-size: 0.93rem;
+}
+dl > div,
+.resource,
+details {
+  border-top: 1px solid var(--line);
+  padding: 19px 0;
+}
+dl > div {
+  display: grid;
+  grid-template-columns: 30% auto;
+}
+dd {
+  margin: 0;
+  color: var(--muted);
+}
+details p {
+  padding: 10px 0 0 17px;
+}
+details:last-of-type,
+.resource:last-child {
+  border-bottom: 1px solid var(--line);
+}
+.releaseLine,
+.releaseLine a,
+.installers h2,
+.checksum button,
+.resource {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.releaseLine {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.releaseLine > a {
+  font-size: 0.94rem;
+}
+.installers {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 22px;
+  margin: 27px 0 54px;
+}
+.installers section {
+  display: flex;
+  align-items: start;
+  flex-direction: column;
+  border: 1px solid #303b42;
+  background: #11171b;
+  padding: clamp(18px, 3vw, 32px);
+  border-radius: 14px;
+}
+.installers h2 {
+  margin: 0 0 16px;
+  gap: 13px;
+}
+.installers svg,
+.resource svg {
+  color: var(--mint);
+  flex-shrink: 0;
+}
+.installers .primary svg {
+  color: inherit;
+}
+.installers p {
+  margin-bottom: 25px;
+  font-size: 1rem;
+}
+.installers .btn,
+.installers strong {
+  margin-top: auto;
+}
+.installers small,
+.resource small {
+  display: block;
+  color: var(--dim);
+  font-size: 0.92rem;
+  font-weight: 400;
+}
+.installers small {
+  margin-top: 12px;
+}
+.checksum {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  margin-top: 20px;
+  width: 100%;
+  font-size: 0.885rem;
+}
+.checksum button {
+  display: inline-flex;
+  gap: 7px;
+}
+.checksum span {
+  margin-left: 10px;
+  color: var(--mint);
+}
+.checksum code {
+  user-select: all;
+  display: block;
+  margin-top: 6px;
+  background: none;
+  padding: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.resource {
+  gap: 18px;
+  font-weight: 550;
+}
+.resource small {
+  margin-top: 4px;
+}
+.resource div {
+  flex: 1;
+}
+@media (max-width: 960px) {
+  .inner {
+    gap: 5%;
+    grid-template-columns: 195px minmax(0, 1fr);
+  }
+}
+@media (max-width: 780px) {
+  .inner {
+    display: block;
+    padding: 42px 0 65px;
+  }
+  aside {
+    display: none;
+  }
+  .installers {
+    grid-template-columns: 1fr;
+  }
+  article .lead {
+    font-size: 1.09rem;
+    margin-bottom: 24px;
+  }
+  article {
+    font-size: 1rem;
+  }
+  dl > div {
+    display: block;
+  }
+  dt {
+    margin-bottom: 6px;
+  }
+  .releaseLine {
+    gap: 18px;
+  }
+}

@@ -9,7 +9,13 @@ import (
 	"grid.local/grid/internal/checkpoint"
 	"grid.local/grid/internal/execution"
 	"grid.local/grid/internal/transport"
+	"grid.local/grid/internal/workload/buildjob"
+	"grid.local/grid/internal/workload/javajob"
+	"grid.local/grid/internal/workload/nativejob"
 	"grid.local/grid/internal/workload/predefined"
+	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/sciencejob"
+	"grid.local/grid/internal/workload/videojob"
 )
 
 // Order locks like claims: credential, registration, parent, task, attempt.
@@ -33,9 +39,10 @@ func (s Store) Record(ctx context.Context, r checkpoint.Report) error {
 			return err
 		}
 		var config, manifest []byte
+		var adapter string
 		var batched bool
 		var size, records int64
-		if err = tx.QueryRow(ctx, `SELECT operation_config FROM jobs WHERE id=$1 FOR NO KEY UPDATE`, job).Scan(&config); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT operation_config,adapter FROM jobs WHERE id=$1 FOR NO KEY UPDATE`, job).Scan(&config, &adapter); err != nil {
 			return err
 		}
 
@@ -63,8 +70,30 @@ func (s Store) Record(ctx context.Context, r checkpoint.Report) error {
 		if previous == nil && !live {
 			return execution.ErrStale
 		}
-		if r.Batch != nil {
-			if !started {
+		if r.Stage != "" || r.Simulation != nil {
+			if !started || previous != nil || !live || r.Monitor != nil || r.Started || r.Checkpoint || r.Retryable || r.Value != nil || r.Structured != nil || r.Batch != nil || r.VideoPercent != 0 || r.FailureClass != "" || r.ArtifactBatch != "" {
+				return execution.ErrStale
+			}
+			if r.Simulation != nil {
+				if adapter != sciencejob.Name || r.Stage != "" {
+					return execution.ErrStale
+				}
+				err = saveSimulation(ctx, tx, config, r)
+			} else {
+				err = enterStage(ctx, tx, adapter, r)
+			}
+		} else if r.Monitor != nil {
+			if !started || previous != nil || !live {
+				return execution.ErrStale
+			}
+			err = recordExecution(ctx, tx, r, adapter, config)
+		} else if r.VideoPercent != 0 {
+			if adapter != videojob.Name || !started || previous != nil || r.VideoPercent < 1 || r.VideoPercent > 99 || r.Batch != nil || r.Value != nil || r.Started || r.Checkpoint || r.Structured != nil || r.FailureClass != "" || r.Retryable {
+				return execution.ErrStale
+			}
+			_, err = tx.Exec(ctx, "UPDATE task_attempts SET video_percent=$2 WHERE id=$1 AND coalesce(video_percent,0)<$2", attempt, r.VideoPercent)
+		} else if r.Batch != nil {
+			if !started || adapter == videojob.Name || adapter == sciencejob.Name {
 				return execution.ErrStale
 			}
 			err = recordBatch(ctx, tx, job, attempt, config, manifest, r, previous != nil, finalDigest, cursor)
@@ -90,11 +119,66 @@ func (s Store) Record(ctx context.Context, r checkpoint.Report) error {
 			if r.Value != nil && (batched || (config == nil) != (r.Structured == nil)) {
 				return execution.ErrStale
 			}
-			if r.Structured != nil {
+			if r.Structured != nil && adapter == sciencejob.Name {
+				p, err := sciencejob.Parse(config)
+				if !started || r.Checkpoint || err != nil {
+					return execution.ErrStale
+				}
+				result, err := p.Verify(r.Structured)
+				if err != nil {
+					return execution.ErrStale
+				}
+				if p.Checkpointable() {
+					prev, err := simulationCursor(ctx, tx, p, r)
+					if err != nil {
+						return err
+					}
+					if prev.Samples > 0 && !p.ValidTail(prev, result.Values[1]) {
+						return execution.ErrStale
+					}
+				}
+			} else if r.Structured != nil && adapter == videojob.Name {
+				p, err := videojob.Parse(config)
+				if !started || r.Checkpoint || err != nil {
+					return execution.ErrStale
+				}
+				if _, err = p.Verify(r.Structured); err != nil {
+					return execution.ErrStale
+				}
+			} else if r.Structured != nil && adapter == buildjob.Name {
+				p, err := buildjob.Parse(config)
+				if !started || err != nil {
+					return execution.ErrStale
+				}
+				if result, err := p.Verify(r.Structured); err != nil || r.Checkpoint && result.Artifact == nil {
+					return execution.ErrStale
+				}
+			} else if r.Structured != nil && adapter == javajob.Name {
+				if _, err := javajob.ParseResult(r.Structured); !started || r.Checkpoint || err != nil {
+					return execution.ErrStale
+				}
+			} else if r.Structured != nil && nativejob.Supports(adapter) {
+				report, err := nativejob.ParseResult(r.Structured)
+				if !started || r.Checkpoint || err != nil || report.Adapter != adapter {
+					return execution.ErrStale
+				}
+			} else if r.Structured != nil && adapter == pythonjob.Name {
+				if _, err := pythonjob.ParseResult(r.Structured); !started || r.Checkpoint || err != nil {
+					return execution.ErrStale
+				}
+			} else if r.Structured != nil {
 				operation, configErr := predefined.Decode(config)
 				result, resultErr := predefined.ParseResult(r.Structured)
 				if configErr != nil || resultErr != nil || operation.Kind != result.Kind || result.Metrics.InputBytes != size || result.Metrics.RecordsIn != records {
 					return execution.ErrStale
+				}
+			}
+			if r.ArtifactBatch != "" {
+				if adapter != videojob.Name || r.Structured == nil || r.Checkpoint || r.ArtifactRetention <= 0 {
+					return execution.ErrStale
+				}
+				if err = activateArtifacts(ctx, tx, r.ArtifactBatch, r.TaskID, r.AttemptID, r.ArtifactRetention); err != nil {
+					return err
 				}
 			}
 			err = resolve(ctx, tx, job, r, false)
@@ -137,8 +221,8 @@ func resolve(ctx context.Context, tx pgx.Tx, job string, r checkpoint.Report, ex
 	var state execution.State
 	err := tx.QueryRow(ctx, `UPDATE tasks t SET
  state=CASE WHEN $3::bigint IS NOT NULL THEN 'checkpointed'::task_state
-   WHEN $4 AND t.attempts<j.max_attempts THEN 'retrying'::task_state ELSE 'failed'::task_state END,
- retry_at=CASE WHEN $3 IS NULL AND $4 AND t.attempts<j.max_attempts
+   WHEN $4 AND t.attempts<`+attemptLimit+` THEN 'retrying'::task_state ELSE 'failed'::task_state END,
+ retry_at=CASE WHEN $3 IS NULL AND $4 AND t.attempts<`+attemptLimit+`
    THEN clock_timestamp()+make_interval(secs=>least(3600,j.retry_seconds*(1<<(t.attempts-1)))) END,
  result=$3,worker_id=NULL,lease_id=NULL,expires_at=NULL
  FROM jobs j WHERE j.id=t.job_id AND j.state='running' AND t.id=$1 AND t.lease_id=$2

@@ -11,14 +11,15 @@ import (
 )
 
 var (
-	ErrIdempotency  = errors.New("idempotency key already used with different parameters")
-	ErrCredential   = errors.New("worker credential rejected")
-	ErrStale        = errors.New("lease expired or superseded")
-	ErrMissing      = errors.New("job not found")
-	ErrTerminal     = errors.New("job already finished")
-	ErrSession      = errors.New("inactive worker registration or mismatched limits")
-	ErrTaskMissing  = errors.New("task not found")
-	ErrTaskTerminal = errors.New("task already finished")
+	ErrWorkerMissing = errors.New("worker not found")
+	ErrIdempotency   = errors.New("idempotency key already used with different parameters")
+	ErrCredential    = errors.New("worker credential rejected")
+	ErrStale         = errors.New("lease expired or superseded")
+	ErrMissing       = errors.New("job not found")
+	ErrTerminal      = errors.New("job already finished")
+	ErrSession       = errors.New("inactive worker registration or mismatched limits")
+	ErrTaskMissing   = errors.New("task not found")
+	ErrTaskTerminal  = errors.New("task already finished")
 )
 
 type State string
@@ -58,6 +59,8 @@ func CanTransition(from, to State, task bool) bool {
 }
 
 type Lease struct {
+	Simulation            *checkpoint.Simulation
+	ProjectSHA256         string
 	TaskID, ID, AttemptID string
 	FencingToken          uint32
 	Partition             workload.Partition
@@ -75,6 +78,8 @@ type Job struct {
 }
 
 type Task struct {
+	RuntimeStages      json.RawMessage `json:"runtime_stages,omitempty"`
+	VideoPercent       *int            `json:"video_percent,omitempty"`
 	SchedulingDecision json.RawMessage `json:"scheduling_decision,omitempty"`
 	AttemptID          *string         `json:"attempt_id"`
 	RetryAt            *time.Time      `json:"retry_at"`
@@ -91,6 +96,7 @@ type Task struct {
 }
 
 type Policy struct {
+	SideEffectFree bool   `json:"side_effect_free,omitempty"`
 	MinCPU         int    `json:"min_cpu,omitempty"`
 	MinRAM         int    `json:"min_ram_mib,omitempty"`
 	IdempotencyKey string `json:"-"`

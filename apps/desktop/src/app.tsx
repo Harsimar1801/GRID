@@ -23,14 +23,25 @@ import {
   Unplug,
   X,
 } from "lucide-react";
+import { Setup } from "./setup";
 import { Device } from "./device";
-import { clock, gib, status, type Snapshot, type Settings } from "./model";
+import { Runtimes } from "./runtimes";
+import {
+  categories,
+  clock,
+  gib,
+  status,
+  type Category,
+  type Snapshot,
+  type Settings,
+} from "./model";
 import "@fontsource-variable/geist";
 import "./style.css";
 
 const pages = {
   Overview: LayoutDashboard,
   Contribution: SlidersHorizontal,
+  Runtimes: Boxes,
   Activity: History,
   Connection: Plug,
 };
@@ -219,6 +230,14 @@ function Editor({
               {num("ram", "Memory", 64, 4096, "MiB")}
               {num("tasks", "Concurrent tasks", 1, 1024, "tasks")}
             </div>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={!!v.share_gpu}
+                onChange={(e) => set({ ...v, share_gpu: e.target.checked })}
+              />
+              Share GPU inventory during participation (CPU execution only)
+            </label>
             <h2>
               <BatteryMedium />
               Battery settings
@@ -267,12 +286,14 @@ function Editor({
   );
 }
 function App() {
+  const [wizard, showWizard] = useState<boolean>();
   const [s, set] = useState<Snapshot>(),
     [page, go] = useState<Page>("Overview"),
     [busy, wait] = useState(false),
     [failure, fail] = useState(""),
     [offline, disconnect] = useState(false);
   const [history, record] = useState<Snapshot["hardware"][]>([]);
+  const [category, selectCategory] = useState<Category>("");
   const dialog = useRef<HTMLDialogElement>(null);
   const seq = useRef(0);
   async function read(sample = false) {
@@ -281,6 +302,7 @@ function App() {
       const data = await invoke<Snapshot>("snapshot");
       if (id !== seq.current) return;
       set(data);
+      showWizard((previous) => previous ?? (!!data.windows && !data.worker));
       disconnect(false);
       if (sample) record((old) => [...old.slice(-30), data.hardware]);
     } catch {
@@ -292,15 +314,31 @@ function App() {
     const timer = setInterval(() => void read(true), 2000);
     return () => clearInterval(timer);
   }, []);
-  async function act(action: string, settings?: Settings) {
+  const downloading =
+    s?.mode === "start" && s.connection === "starting" && !!s.inbox;
+  useEffect(() => {
+    if (!downloading) return;
+    const timer = setInterval(() => void read(), 300);
+    return () => clearInterval(timer);
+  }, [downloading]);
+  async function act(
+    action: string,
+    settings?: Settings,
+    options: Record<string, string | boolean> = {},
+  ) {
     wait(true);
     fail("");
     try {
       if (settings) await invoke("save", { settings });
       if (action !== "save")
-        await invoke("control", { action, consent: action === "start" });
+        await invoke("control", {
+          action,
+          consent: action === "start" || action.startsWith("setup-"),
+          ...options,
+        });
       await read();
-      if (settings) go("Overview");
+      if (settings && !action.startsWith("setup-") && page !== "Runtimes")
+        go("Overview");
     } catch (err) {
       fail(
         typeof err === "string"
@@ -333,6 +371,7 @@ function App() {
     </button>
   );
   const change = (p: Page) => {
+    showWizard(false);
     go(p);
     fail("");
   };
@@ -351,7 +390,9 @@ function App() {
             ? "Waiting for the controller."
             : s.power === "RESTRICTED" || s.power === "DRAINING"
               ? "Your battery settings are blocking new work."
-              : "Waiting for an eligible dataset task."
+              : s.category
+                ? "Waiting for an eligible task."
+                : "Waiting for an eligible dataset task."
         : !s.worker
           ? "Enroll this computer to contribute to your cluster."
           : !s.settings.image
@@ -407,7 +448,15 @@ function App() {
             {stop}
           </div>
         )}
-        {page === "Overview" ? (
+        {wizard ? (
+          <Setup
+            s={s}
+            disabled={busy || offline}
+            act={act}
+            close={() => change("Overview")}
+            limits={() => change("Contribution")}
+          />
+        ) : page === "Overview" ? (
           <>
             <section className={"hero " + (s.task ? "working" : "")}>
               <div>
@@ -420,6 +469,15 @@ function App() {
                     : description}
                 </p>
                 <div className="actions">
+                  {!s.mode && !needsSetup && s.windows && (
+                    <button
+                      disabled={busy || offline}
+                      title="Share telemetry and run dataset tasks until Stop or Quit"
+                      onClick={() => void act("start")}
+                    >
+                      Allow datasets &amp; start
+                    </button>
+                  )}
                   {s.mode ? (
                     <>
                       {running && (
@@ -438,24 +496,35 @@ function App() {
                     <button
                       className="primary"
                       disabled={busy || offline}
-                      onClick={() =>
-                        needsSetup
-                          ? change("Connection")
-                          : dialog.current?.showModal()
-                      }
+                      onClick={() => {
+                        if (needsSetup)
+                          s.windows ? showWizard(true) : change("Connection");
+                        else {
+                          selectCategory("");
+                          dialog.current?.showModal();
+                        }
+                      }}
                     >
                       {needsSetup ? <Plug /> : <CirclePower />}
                       {!s.worker
                         ? "Set up worker"
                         : !s.settings.image
                           ? "Configure image"
-                          : "Start participation"}
+                          : s.windows
+                            ? "More options"
+                            : "Start participation"}
                     </button>
                   )}
                 </div>
               </div>
               <Device active={!!s.task} />
             </section>
+            {s.windows && !s.mode && !needsSetup && (
+              <p>
+                Starting shares telemetry with {s.settings.address} and accepts
+                work within your limits until Stop or Quit.
+              </p>
+            )}
             <div className="heading">
               <h2>System usage</h2>
               <small>
@@ -499,6 +568,14 @@ function App() {
             </section>
             <div className="heading">
               <h2>Contribution limits</h2>
+              {s.windows && (
+                <button
+                  disabled={busy || !!s.mode}
+                  onClick={() => showWizard(true)}
+                >
+                  Setup &amp; startup
+                </button>
+              )}
               <button onClick={() => change("Contribution")}>
                 <Settings2 />
                 Configure
@@ -524,13 +601,54 @@ function App() {
                 <div>
                   {s.task.operation} since {clock(s.task.started)}
                   <code>{s.task.id}</code>
+                  {s.task.usage && (
+                    <small>
+                      {s.task.usage.stage} ·{" "}
+                      {s.task.usage.cpu_usec == null
+                        ? "CPU unavailable"
+                        : (s.task.usage.cpu_usec / 1e6).toFixed(2) +
+                          " CPU s"}{" "}
+                      ·{" "}
+                      {s.task.usage.memory_bytes == null
+                        ? "RAM unavailable"
+                        : (s.task.usage.memory_bytes / 2 ** 20).toFixed(1) +
+                          " MiB RAM"}
+                    </small>
+                  )}
                 </div>
+                <button
+                  disabled={busy || offline || s.stopping}
+                  onClick={() => {
+                    if (
+                      s.task &&
+                      window.confirm(
+                        "Stop this worker and cancel its local attempt? The controller may reassign the task.",
+                      )
+                    )
+                      void act("cancel-task", undefined, { task: s.task.id });
+                  }}
+                >
+                  Cancel local work
+                </button>
               </section>
             )}
           </>
         ) : page === "Activity" ? (
           <section className="activity">
             <h1>Execution log</h1>
+            <h2>Recent attempts</h2>
+            {!s.history?.length && <p>No completed local attempts recorded.</p>}
+            {s.history?.map((run, i) => (
+              <div className="event" key={run.id + run.started + i}>
+                <time>
+                  {run.started && new Date(run.started).toLocaleString()}
+                </time>
+                <strong>{run.operation}</strong>
+                <span>{run.outcome}</span>
+                <small title={run.id}>{run.id.slice(0, 8)}</small>
+              </div>
+            ))}
+            <h2>Session events</h2>
             <p>Worker and task events from this session. Newest first.</p>
             {!s.logs.length ? (
               <p className="empty">
@@ -547,6 +665,22 @@ function App() {
               ))
             )}
           </section>
+        ) : page === "Runtimes" ? (
+          <Runtimes
+            snapshot={s}
+            disabled={busy || offline}
+            save={(settings) => void act("save", settings)}
+            operate={(action, kind, imageId, category) =>
+              void act(action, undefined, {
+                kind: kind || "",
+                imageId: imageId || "",
+                consent:
+                  action !== "runtime-status" && action !== "runtime-inbox",
+                category: category || "",
+              })
+            }
+            revoke={() => void act("stop")}
+          />
         ) : (
           <Editor
             key={page}
@@ -566,6 +700,25 @@ function App() {
           Allow {s.settings.address} to receive hardware telemetry and assign
           isolated dataset tasks to {s.worker} until you stop or quit GRID.
         </p>
+        <label>
+          Additional workload category
+          <select
+            value={category}
+            onChange={(event) => selectCategory(event.target.value as Category)}
+          >
+            {Object.entries(categories).map(([key, label]) => (
+              <option key={key} value={key}>
+                {key ? label : "None · datasets only"}
+              </option>
+            ))}
+          </select>
+        </label>
+        {category && (
+          <p>
+            Also allow {categories[category]} tasks from the installed local
+            approval for this session.
+          </p>
+        )}
         <Limits value={s.settings} />
         <p>
           GRID runs at most one task on one CPU slot. The RAM limit applies to
@@ -584,7 +737,7 @@ function App() {
             disabled={busy || offline || !!s.mode}
             onClick={() => {
               dialog.current?.close();
-              void act("start");
+              void act("start", undefined, { category });
             }}
           >
             Allow and start

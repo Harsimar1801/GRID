@@ -46,7 +46,7 @@ func Server(c config.Config) (*grpc.Server, error) {
 	return grpc.NewServer(grpc.Creds(credentials.NewTLS(security)), grpc.ConnectionTimeout(5*time.Second),
 		grpc.MaxRecvMsgSize(512<<10), grpc.MaxConcurrentStreams(64),
 		grpc.UnaryInterceptor(authorize(c.Token, c.LANWorkers)), grpc.StreamInterceptor(func(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, next grpc.StreamHandler) error {
-			if info.FullMethod != pb.GridService_WorkerStream_FullMethodName && info.FullMethod != pb.GridService_FetchInput_FullMethodName {
+			if info.FullMethod != pb.GridService_DownloadReview_FullMethodName && info.FullMethod != pb.GridService_WorkerStream_FullMethodName && info.FullMethod != pb.GridService_FetchInput_FullMethodName && info.FullMethod != pb.GridService_CommitVideo_FullMethodName {
 				return status.Error(codes.PermissionDenied, "unknown stream")
 			}
 			ctx, err := authenticated(stream.Context())
@@ -75,7 +75,7 @@ func authorize(token string, workersOnly bool) grpc.UnaryServerInterceptor {
 			if token == "" || len(values) != 1 || subtle.ConstantTimeCompare([]byte(values[0]), []byte("Bearer "+token)) != 1 {
 				return nil, status.Error(codes.Unauthenticated, "invalid operator credentials")
 			}
-		case *pb.RegisterWorkerRequest, *pb.UnregisterWorkerRequest, *pb.ClaimRequest, *pb.ReportRequest, *pb.ReportTelemetryRequest:
+		case *pb.ReviewWorkloadsRequest, *pb.RegisterWorkerRequest, *pb.UnregisterWorkerRequest, *pb.ClaimRequest, *pb.ReportRequest, *pb.ReportTelemetryRequest, *pb.ReportRuntimeCapabilitiesRequest:
 			verified, err := authenticated(ctx)
 			if err != nil {
 				return nil, err

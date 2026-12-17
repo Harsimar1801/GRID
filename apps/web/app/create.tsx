@@ -310,7 +310,15 @@ function Fields({ kind }: { kind: string }) {
   }
 }
 
-export function Create({ c }: { c: Cluster }) {
+export function Create({
+  c,
+  summary,
+  blocked = false,
+}: {
+  c: Cluster;
+  summary?: string;
+  blocked?: boolean;
+}) {
   const [format, type] = useState<Format>("csv"),
     [kind, choose] = useState("csv.filter"),
     [files, setFiles] = useState<File[]>([]),
@@ -352,16 +360,20 @@ export function Create({ c }: { c: Cluster }) {
     const data = new FormData(e.currentTarget);
     error("");
     try {
-      const body = JSON.stringify({
-        operation: configure(kind, data),
-        max_records: Number(data.get("records")),
-        checkpoint_records: Number(data.get("checkpoint")),
+      const config = {
+        ...(summary
+          ? { runtime: "grid.cpu.v1", project_sha256: summary }
+          : {
+              operation: configure(kind, data),
+              max_records: Number(data.get("records")),
+              checkpoint_records: Number(data.get("checkpoint")),
+            }),
         policy: {
           priority: Number(data.get("priority")),
           min_cpu: Number(data.get("cpu")),
           min_ram_mib: Number(data.get("ram")),
         },
-      });
+      };
       let resource = existing ? dataset : saved;
       if (!resource) {
         if (
@@ -387,11 +399,14 @@ export function Create({ c }: { c: Cluster }) {
         save(resource);
       }
       setStep("Submitting workload…");
+      const body = JSON.stringify(
+        summary ? { ...config, dataset_id: resource } : config,
+      );
       const key = resource + body;
       if (attempt.current.request !== key)
         attempt.current = { request: key, key: crypto.randomUUID() };
       const result = await request(
-        "/v1/datasets/" + resource + "/jobs",
+        summary ? "/v1/workloads" : "/v1/datasets/" + resource + "/jobs",
         c.token,
         {
           method: "POST",
@@ -417,7 +432,7 @@ export function Create({ c }: { c: Cluster }) {
   }
   return (
     <form onSubmit={submit}>
-      <fieldset className="create" disabled={!!step}>
+      <fieldset className="create" disabled={!!step || blocked}>
         <div className="stack">
           <section className="panel">
             <div className="panelHead">
@@ -460,11 +475,13 @@ export function Create({ c }: { c: Cluster }) {
                       }}
                     >
                       <option value="">Select a dataset</option>
-                      {source.data?.datasets.map((d) => (
-                        <option key={d.id} value={d.id}>
-                          {d.name} · {d.format} · {bytes(d.size_bytes)}
-                        </option>
-                      ))}
+                      {source.data?.datasets
+                        ?.filter((d) => !summary || d.format === "csv")
+                        .map((d) => (
+                          <option key={d.id} value={d.id}>
+                            {d.name} · {d.format} · {bytes(d.size_bytes)}
+                          </option>
+                        ))}
                     </select>
                   </label>
                   {source.error && <p role="alert">{source.error}</p>}
@@ -477,6 +494,7 @@ export function Create({ c }: { c: Cluster }) {
                   <label>
                     Dataset type
                     <select
+                      disabled={!!summary}
                       value={format}
                       onChange={(e) => reset(e.target.value as Format)}
                     >
@@ -546,43 +564,61 @@ export function Create({ c }: { c: Cluster }) {
               </h2>
             </div>
             <div className="formBody">
-              <label>
-                Operation
-                <select value={kind} onChange={(e) => choose(e.target.value)}>
-                  {choices(format).map((k) => (
-                    <option key={k} value={k}>
-                      {operations[k]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <Fields kind={kind} key={kind} />
-              {format !== "images" && (
-                <div className="fields">
+              {summary ? (
+                <>
+                  <strong>Signed CSV summary</strong>
+                  <p>
+                    Calculate count, sum, minimum, maximum and mean for the
+                    column specified by this approval.
+                  </p>
+                  <code>{summary}</code>
+                </>
+              ) : (
+                <>
                   <label>
-                    Records per partition
-                    <input
-                      type="number"
-                      min={1}
-                      max={10000}
-                      required
-                      defaultValue={1000}
-                      name="records"
-                    />
+                    Operation
+                    <select
+                      value={kind}
+                      onChange={(e) => choose(e.target.value)}
+                    >
+                      {choices(format).map((k) => (
+                        <option key={k} value={k}>
+                          {operations[k]}
+                        </option>
+                      ))}
+                    </select>
                   </label>
-                  <label>
-                    Checkpoint interval
-                    <input
-                      type="number"
-                      name="checkpoint"
-                      min={0}
-                      max={10000}
-                      required
-                      defaultValue={500}
-                    />
-                    <small>Records per batch. 0 disables checkpoints.</small>
-                  </label>
-                </div>
+                  <Fields kind={kind} key={kind} />
+                  {format !== "images" && (
+                    <div className="fields">
+                      <label>
+                        Records per partition
+                        <input
+                          type="number"
+                          min={1}
+                          max={10000}
+                          required
+                          defaultValue={1000}
+                          name="records"
+                        />
+                      </label>
+                      <label>
+                        Checkpoint interval
+                        <input
+                          type="number"
+                          name="checkpoint"
+                          min={0}
+                          max={10000}
+                          required
+                          defaultValue={500}
+                        />
+                        <small>
+                          Records per batch. 0 disables checkpoints.
+                        </small>
+                      </label>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </section>

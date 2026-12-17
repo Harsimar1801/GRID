@@ -12,6 +12,8 @@ GRID uses deterministic placement policies with PostgreSQL as the authority for 
 
 Scheduler durations accept 1s through 1h. A poll window shorter than the worker's two-second idle poll interval can reset its waiting age.
 
+[Prototype 2 runtime scheduling](RUNTIME_SCHEDULING.md) uses the same policies and settings with additional admission checks and per-invocation service estimates. The formulas below describe dataset work.
+
 ## Elastic balancing
 
 An opted-in worker joins the execution pool through its first compatible poll. The controller keeps nonbinding worker preferences for up to 32 pending partitions per job. A worker with no local preference can claim open work or steal one pending partition from another worker when the time savings cover the transfer and both thresholds. A worker that cannot accept new tasks releases its preferences to eligible pollers. Existing leases are preserved.

@@ -1,6 +1,6 @@
 # GRID roadmap
 
-These stages define capability boundaries. Only the first stage is active. The later numbering and gates are design proposals.
+Prototype 1 remains the default. Prototype 2 is under [private lab release review](PROTOTYPE_2_RELEASE_NOTES.md). Physical verification remains pending for both prototypes. [Prototype 3](PROTOTYPE_3_ROADMAP.md) and Prototype 4 are proposals.
 
 | Stage | Permitted capability | Gate to completion |
 | --- | --- | --- |

@@ -53,6 +53,8 @@ export function Scheduler({ c }: { c: Cluster }) {
   const active =
     records.find((x) => x.task_id + x.ordinal === focus) || records[0];
   const d = active?.decision;
+  const runtime = d?.runtime;
+  const placement = records.find((x) => x.job_id === j?.id)?.decision;
   return (
     <>
       <div className="split equal">
@@ -93,14 +95,37 @@ export function Scheduler({ c }: { c: Cluster }) {
                 ))}
               </select>
             )}
-            <KeyValue items={c.data.workers.map((w) => [w.id, reason(w, j)])} />
-            {!c.data.workers.length ? (
-              <Empty>No registered workers</Empty>
+            {j?.kind?.startsWith("grid.") && j.kind !== "grid.cpu.v1" ? (
+              <>
+                {placement?.runtime ? (
+                  <KeyValue
+                    items={[
+                      ["Last assignment", placement.worker],
+                      ["Eligible at claim", placement.eligible],
+                      ...exclusions(placement.runtime.excluded),
+                    ]}
+                  />
+                ) : (
+                  <p>No recent placement decision for this workload.</p>
+                )}
+                <a className="link" href="#runtimes">
+                  Check current runtime preparation
+                </a>
+              </>
             ) : (
-              <small>
-                Current resource and capability checks. Poll timing, queue order
-                and policy also affect placement.
-              </small>
+              <>
+                <KeyValue
+                  items={c.data.workers.map((w) => [w.id, reason(w, j)])}
+                />
+                {!c.data.workers.length ? (
+                  <Empty>No registered workers</Empty>
+                ) : (
+                  <small>
+                    Current resource and capability checks. Poll timing, queue
+                    order and policy also affect placement.
+                  </small>
+                )}
+              </>
             )}
           </div>
         </section>
@@ -138,8 +163,14 @@ export function Scheduler({ c }: { c: Cluster }) {
                         </button>
                       </td>
                       <td>{x.decision.worker}</td>
-                      <td>{x.decision.scored ?? "—"} / {x.decision.eligible}</td>
-                      <td>{x.decision.strategy === "round_robin" ? "—" : format(x.decision.score, 3)}</td>
+                      <td>
+                        {x.decision.scored ?? "—"} / {x.decision.eligible}
+                      </td>
+                      <td>
+                        {x.decision.strategy === "round_robin"
+                          ? "—"
+                          : format(x.decision.score, 3)}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -155,12 +186,58 @@ export function Scheduler({ c }: { c: Cluster }) {
                   ["Compute estimate", duration(d.compute_seconds)],
                   [
                     "Placement",
-                    d.fairness_override
-                      ? "Fairness override"
-                      : title(d.balance?.action || "policy"),
+                    runtime
+                      ? title(runtime.reason)
+                      : d.fairness_override
+                        ? "Fairness override"
+                        : title(d.balance?.action || "policy"),
                   ],
                 ]}
               />
+              {runtime && (
+                <>
+                  <h3>Runtime placement</h3>
+                  <KeyValue
+                    items={[
+                      [
+                        "Profile",
+                        runtime.profile +
+                          " " +
+                          runtime.version +
+                          " / " +
+                          runtime.architecture,
+                      ],
+                      ["Image cached", runtime.image_cached ? "Yes" : "No"],
+                      ["Cached project", bytes(runtime.cached_project_bytes)],
+                      ["Prepared dependencies", runtime.prepared_dependencies],
+                      ["Build cached", runtime.build_cached ? "Yes" : "No"],
+                      [
+                        "Storage required / free",
+                        bytes(runtime.required_storage_bytes) +
+                          " / " +
+                          bytes(runtime.available_storage_bytes),
+                      ],
+                      [
+                        "Preparation estimate",
+                        duration(runtime.preparation_seconds),
+                      ],
+                      [
+                        "Retrieval estimate",
+                        duration(runtime.artifact_seconds),
+                      ],
+                      ["Risk-adjusted estimate", duration(d.task_seconds)],
+                      [
+                        "Estimate basis",
+                        title(runtime.estimate_source) +
+                          " · " +
+                          runtime.history_samples +
+                          " samples",
+                      ],
+                      ...exclusions(runtime.excluded),
+                    ]}
+                  />
+                </>
+              )}
               <h3>Normalized features</h3>
               {d.features.map((x, i) => (
                 <div className="queueRow" key={i}>
@@ -170,7 +247,7 @@ export function Scheduler({ c }: { c: Cluster }) {
                         "CPU",
                         "Memory",
                         "Load",
-                        "Throughput",
+                        runtime ? "Service" : "Throughput",
                         "Benchmark",
                         "Network",
                         "Reliability",
@@ -196,6 +273,12 @@ export function Scheduler({ c }: { c: Cluster }) {
     </>
   );
 }
+function exclusions(reasons?: Record<string, number>): [string, number][] {
+  return Object.entries(reasons || {}).map(([reason, count]) => [
+    "Excluded · " + title(reason),
+    count,
+  ]);
+}
 const speed = (r: Run) =>
   r.seconds > 0 ? bytes(r.bytes / r.seconds) + "/s" : "—";
 export function Benchmarks({ c }: { c: Cluster }) {
@@ -208,13 +291,19 @@ export function Benchmarks({ c }: { c: Cluster }) {
   const [chosen, choose] = useState(""),
     [peer, pick] = useState("");
   const runs = results.data || [];
-  const single = runs.filter((r) => r.workers === 1 && r.peak_workers === 1 && r.retries === 0 && r.seconds > 0);
-  const parallel = runs.filter((r) => (r.peak_workers ?? 0) > 1 && r.retries === 0 && r.seconds > 0);
+  const single = runs.filter(
+    (r) =>
+      r.workers === 1 &&
+      r.peak_workers === 1 &&
+      r.retries === 0 &&
+      r.seconds > 0,
+  );
+  const parallel = runs.filter(
+    (r) => (r.peak_workers ?? 0) > 1 && r.retries === 0 && r.seconds > 0,
+  );
   const base =
     single.find((r) => r.id === chosen) ||
-    single.find((s) =>
-      parallel.some((x) => x.signature === s.signature),
-    ) ||
+    single.find((s) => parallel.some((x) => x.signature === s.signature)) ||
     single[0];
   const matches = parallel.filter((x) => x.signature === base?.signature);
   const other = matches.find((x) => x.id === peer) || matches[0];
@@ -331,11 +420,11 @@ export function Benchmarks({ c }: { c: Cluster }) {
           )
         )}
         <footer>
-          Workers include handoffs. Peak parallel counts overlapping successful attempts.
-          Worker identities may share a computer.
-          Recovery measures mean time from retry to reassignment. ETA error is
-          the mean absolute difference between timed execution forecasts and
-          actual remaining time. Dashes indicate missing samples.
+          Workers include handoffs. Peak parallel counts overlapping successful
+          attempts. Worker identities may share a computer. Recovery measures
+          mean time from retry to reassignment. ETA error is the mean absolute
+          difference between timed execution forecasts and actual remaining
+          time. Dashes indicate missing samples.
         </footer>
       </section>
     </>

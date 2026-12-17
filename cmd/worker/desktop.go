@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"crypto/x509"
@@ -10,25 +11,37 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
 	"grid.local/grid/internal/config"
+	"grid.local/grid/internal/controljson"
+	"grid.local/grid/internal/pairing"
 	"grid.local/grid/internal/pki"
+	"grid.local/grid/internal/runtimeprofile"
 	"grid.local/grid/internal/sandbox"
 )
 
 // Desktop mode receives one bounded command through an inherited anonymous
 // pipe. The native owner closes the pipe on stop, exit or loss of the parent.
 type desktopRequest struct {
-	Action   string
-	Consent  bool
-	Pin      string
-	Settings struct {
+	reviewDir string
+	Action    string
+	Code      string
+	Consent   bool
+	Pin       string
+	Category  string
+	Kind      string
+	ImageID   string
+	Settings  struct {
 		Address, Image                  string
 		CPU, RAM, Tasks, Minimum, Drain int
 		Charging                        bool
+		ShareGPU                        bool  `json:"share_gpu"`
+		RuntimeCacheMiB                 int64 `json:"runtime_cache_mib"`
 	}
 }
 
@@ -68,11 +81,29 @@ func desktopConfig(req desktopRequest) (config.Config, string, error) {
 	}
 	if req.Action == "start" {
 		values["GRID_EXECUTION_IMAGE_ID"] = s.Image
+		if req.Category != "" {
+			keys, ok := desktopCategories[req.Category]
+			if !ok {
+				return zero, "", errors.New("Unsupported workload category.")
+			}
+			dir := req.reviewDir
+			if dir == "" {
+				dir = "runtimes"
+			}
+			values["GRID_WORKER_RUNTIME_REGISTRY"] = filepath.Join(dir, "profiles.json")
+			values["GRID_RUNTIME_CACHE_BYTES"] = strconv.FormatInt(s.RuntimeCacheMiB<<20, 10)
+			values["GRID_WORKER_"+keys+"_APPROVAL"] = filepath.Join(dir, req.Category+".json")
+			switch req.Category {
+			case "python", "native", "java", "build":
+				values["GRID_WORKER_"+keys+"_BUNDLE"] = filepath.Join(dir, req.Category+".zip")
+			}
+		}
 	}
 	c, err := config.WorkerSettings(values)
 	if err != nil || c.Offer.WorkerID == "" {
-		return zero, "", errors.New("Check controller address, worker ID and contribution limits.")
+		return zero, "", errors.New("Check controller address, worker ID, contribution limits and the selected category's local approval and runtime registry.")
 	}
+	c.HideGPU = !s.ShareGPU
 	c.WorkerStateDir = "."
 	c.WorkerFingerprint = pin
 	return c, pin, nil
@@ -83,17 +114,63 @@ func desktop(in io.Reader, out io.Writer) bool {
 	input := bufio.NewReaderSize(in, 4096)
 	line, err := input.ReadSlice('\n')
 	var req desktopRequest
-	if err != nil || json.Unmarshal(line, &req) != nil {
+	dec := json.NewDecoder(bytes.NewReader(line))
+	dec.DisallowUnknownFields()
+	if err != nil || !controljson.Unique(line) || dec.Decode(&req) != nil {
 		return false
+	}
+	if req.Settings.RuntimeCacheMiB < 0 || req.Settings.RuntimeCacheMiB > runtimeprofile.MaxBytes>>20 {
+		slog.Error("desktop error", "reason", "Runtime storage limit must be between 0 and 65536 MiB.")
+		return false
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _, _ = input.ReadByte(); cancel() }()
+	if req.Action == "setup-pair" {
+		if !req.Consent {
+			return false
+		}
+		join, stop := context.WithTimeout(ctx, 12*time.Second)
+		err := pairing.Claim(join, req.Settings.Address, req.Code, "bundle")
+		stop()
+		if err != nil {
+			slog.Error("desktop error", "reason", err.Error())
+			return false
+		}
+		req.Action = "enroll"
+	} else if strings.HasPrefix(req.Action, "setup-") {
+		if err := setup(ctx, req); err != nil {
+			slog.Error("desktop error", "reason", err.Error())
+			return false
+		}
+		return true
+	}
+	if req.Action == "start" && req.Kind != "" || req.Action == "runtime-inbox" || req.Action == "runtime-admit" || req.Action == "runtime-approve" || req.Action == "runtime-reject" || req.Action == "runtime-revoke" {
+		dir := ""
+		if req.Action == "start" {
+			dir, err = os.MkdirTemp("", "grid-consent-*")
+			if err != nil {
+				return false
+			}
+			defer os.RemoveAll(dir)
+		}
+		if err = desktopReview(ctx, &req, out, dir); err != nil {
+			slog.Error("desktop error", "reason", err.Error())
+			return false
+		}
+		if req.Action != "start" {
+			return true
+		}
+	}
+	switch req.Action {
+	case "runtime-status", "runtime-prepare", "runtime-clean":
+		return desktopRuntime(ctx, req)
 	}
 	cfg, pin, err := desktopConfig(req)
 	if err != nil {
 		slog.Error("desktop error", "reason", err.Error())
 		return false
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() { _, _ = input.ReadByte(); cancel() }()
 	var registered func()
 	ok := false
 	if req.Action == "enroll" {
@@ -118,4 +195,63 @@ func desktop(in io.Reader, out io.Writer) bool {
 		return false
 	}
 	return ok || req.Action == "start" && ctx.Err() != nil
+}
+
+const desktopRegistry = "runtimes/profiles.json"
+
+var desktopCategories = map[string]string{
+	"python": "PYTHON", "native": "NATIVE", "java": "JAVA",
+	"build": "BUILD", "video": "VIDEO", "scientific": "SCIENTIFIC",
+}
+
+func desktopRuntime(ctx context.Context, req desktopRequest) bool {
+	ctx, stop := context.WithTimeout(ctx, 45*time.Second)
+	defer stop()
+	err := runDesktopRuntime(ctx, req)
+	if err != nil {
+		slog.Error("desktop error", "reason", err.Error())
+	}
+	return err == nil
+}
+
+func runDesktopRuntime(ctx context.Context, req desktopRequest) error {
+	mutation := req.Action != "runtime-status"
+	kind := runtimeprofile.Kind(req.Kind)
+	if mutation && (!req.Consent || !kind.Valid()) {
+		return errors.New("Confirm the selected runtime operation first.")
+	}
+	path := desktopRegistry
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		path = ""
+	}
+	registry, err := runtimeprofile.LoadRegistry(path)
+	if err != nil {
+		return err
+	}
+	cache, err := sandbox.NewRuntimeCache(".", registry, req.Settings.RuntimeCacheMiB<<20)
+	if err != nil {
+		return errors.New("Cannot open the local runtime cache.")
+	}
+	switch req.Action {
+	case "runtime-prepare":
+		profile, ok := registry.Find(kind)
+		if !ok || profile.ImageID != req.ImageID {
+			return errors.New("Review the current image ID in the local allowlist before preparing it.")
+		}
+		_, err = cache.Prepare(ctx, kind, req.ImageID)
+	case "runtime-clean":
+		err = cache.Clean(ctx, kind)
+	}
+	if ctx.Err() == nil {
+		slog.Info("desktop runtime inventory", "inventory", cache.Discover(ctx))
+	}
+	for _, known := range []error{sandbox.ErrRuntimeImageMissing, sandbox.ErrRuntimeImageMismatch, sandbox.ErrRuntimeQuota, sandbox.ErrRuntime, sandbox.ErrRuntimeCache, sandbox.ErrCleanup} {
+		if errors.Is(err, known) {
+			return known
+		}
+	}
+	if err != nil {
+		return errors.New("Runtime operation failed. Check local Docker, image compatibility and cache permissions.")
+	}
+	return nil
 }

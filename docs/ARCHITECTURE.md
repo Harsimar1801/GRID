@@ -44,6 +44,8 @@ flowchart LR
 
 ## Durable lifecycle
 
+The following view applies to both prototypes. Dataset partitions and approved runtime tasks share the same durable ownership boundary. Review the separate owner approval and execution paths in the [Prototype 2 architecture](PROTOTYPE_2_ARCHITECTURE.md).
+
 | Entity | Allowed moves |
 | --- | --- |
 | Job | queued → running → succeeded or failed. An unfinished job may also be cancelled |
@@ -87,3 +89,11 @@ For managed operations, PostgreSQL stores verified cumulative batch outputs sepa
 - [0023 · Prototype 1 data delivery and local participation](adr/0023-prototype-security.md)
 - [0024 · Receipt validation and crash cleanup](adr/0024-prototype-remediation.md)
 - [0025 · Opt-in private LAN worker transport](adr/0025-private-lan-worker-listener.md)
+- [0026 · Locally approved stateless projects](adr/0026-signed-projects.md) and the [Prototype 2 architecture](PROTOTYPE_2_ARCHITECTURE.md)
+- [0027 · Versioned workload specifications](adr/0027-workload-specifications.md)
+- [0028 · Worker runtime profile inventory](adr/0028-worker-runtime-profiles.md)
+- [0029 · Worker isolation and code authorization](adr/0029-workload-isolation.md)
+- [0030 · Project package storage and offline dependencies](adr/0030-project-packaging.md)
+- [0031 · Owner-approved Python invocations](adr/0031-python-adapter.md)
+- [0032 · Owner-approved C and C++ builds](adr/0032-native-adapters.md)
+- [0033 · Owner-approved Java builds](adr/0033-java-adapter.md)

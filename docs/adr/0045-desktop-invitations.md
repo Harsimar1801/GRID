@@ -1,0 +1,17 @@
+# 0045 · Private Windows invitations and runtime bootstrap
+
+Accepted for private trials. Extends [0022](0022-desktop-worker.md) and [0043](0043-desktop-runtime-controls.md).
+
+## Decision and trust review
+
+The administrator explicitly runs the certificate issuer for one selected identity. Its temporary TCP 55053 listener binds only the configured loopback or explicitly enabled RFC 1918 IPv4 interface. The ordinary controller opens no new listener. During a LAN invitation the issuer broadcasts the private gRPC address once per second on that interface to UDP 55054. The desktop listens only on request, for up to 3.5 seconds and 256 datagrams, accepting a private address matching the source. Broadcasts can be forged or blocked. They are suggestions only. The owner checks the address with the administrator and enters a privately delivered random 26-character code with at least 128 bits of entropy.
+
+The issuer authenticates the public CA bytes and endpoint using HMAC-SHA256 keyed by the invitation. The client verifies this before accepting that root for a TLS 1.3 handshake, including IP SAN and expiry checks. A separate domain-separated HMAC binds the claim to the endpoint and TLS exporter. No code travels over the network. The serial issuer accepts one successful proof, issues a unique certificate and approves its fingerprint in PostgreSQL. It sends only the worker key and leaf inside TLS. The worker verifies the key, chain and client purpose before publishing the three files by directory rename. Existing bundles are refused. Normal authenticated gRPC enrollment then applies, including expiry, revocation and session fencing. Consent to execute remains separate.
+
+The proof expires after five minutes. A stalled connection has a five-second deadline. A failed transfer after approval consumes the invitation and may require operator revocation. Protect terminal scrollback, clipboard, the issuer's signing and temporary directories, installer, and worker profile. The issuer briefly handles the private key. Normal completion removes its temporary bundle. Forced termination may leave files for administrator cleanup. Windows uses inherited account ACLs. Local compromise, traffic analysis, invitation theft, denial of service and hostile administrators are outside the protection offered here. Keep both ports restricted to trusted private peers. No automatic firewall changes.
+
+## Installation boundary
+
+The installer includes the Go worker and a Linux amd64 processor. The package verifier compares both against independent builds. Only an approved setup action builds a fixed scratch image from the hash-checked executable with networking disabled. A dedicated hash-derived tag preserves the existing grid-lines:v1 workflow. The worker checks the built image ID against the tag, saves the pin and rechecks before isolated execution. The local Docker daemon and installed CLI remain trusted. Optional categories keep their separate registry, approvals and per-session consent.
+
+Windows helpers open fixed vendor destinations or set/remove the current user's quoted desktop executable in the Windows Run key. No shell input or elevated command is accepted. Launch at sign-in is opt-in and opens the UI stopped. The ordinary uninstaller removes startup registration and can remove profile data on request. Docker images and controller credentials require separate owner and administrator actions.

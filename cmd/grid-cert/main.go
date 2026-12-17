@@ -12,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
+	"grid.local/grid/internal/pairing"
 	"grid.local/grid/internal/pki"
 	"grid.local/grid/internal/postgres"
 	"grid.local/grid/internal/scheduler"
@@ -50,8 +51,8 @@ func run(args []string) error {
 		fmt.Println("Local CA, LAN controller certificate and operator token created")
 		return nil
 	}
-	if len(args) != 2 || (args[0] != "issue" && args[0] != "revoke") {
-		return errors.New("usage: grid-cert init | init-lan PRIVATE_IP | issue NEW_BUNDLE_DIR | revoke WORKER_ID")
+	if len(args) != 2 || (args[0] != "issue" && args[0] != "revoke" && args[0] != "invite") {
+		return errors.New("usage: grid-cert init | init-lan PRIVATE_IP | issue NEW_BUNDLE_DIR | invite WORKER_ID | revoke WORKER_ID")
 	}
 	id := args[1]
 	if args[0] == "issue" {
@@ -88,6 +89,40 @@ func run(args []string) error {
 		}
 		fmt.Println("Revoked worker", id)
 		return nil
+	}
+	if args[0] == "invite" {
+		rpc := os.Getenv("GRID_RPC_ADDR")
+		h, _, _ := net.SplitHostPort(rpc)
+		if !pairing.Valid(rpc) || (config.PrivateIPv4(h) && os.Getenv("GRID_LAN_WORKERS") != "true") {
+			return errors.New("use a loopback or enabled LAN controller profile")
+		}
+		info, err := os.Stdout.Stat()
+		if err != nil || info.Mode()&os.ModeCharDevice == 0 {
+			return errors.New("display invitations only in a private terminal")
+		}
+		l, err := net.Listen("tcp4", net.JoinHostPort(h, pairing.Port))
+		if err != nil {
+			return errors.New("cannot open invitation port 55053")
+		}
+		invite, closeInvite := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer closeInvite()
+		code := pairing.Code()
+		fmt.Println("Private one-use code for", id, "at", rpc, "(5 minutes). Share privately and clear your terminal afterwards.")
+		fmt.Println(code)
+		go pairing.Announce(invite, rpc)
+		return pairing.Serve(invite, l, rpc, dir, code, func(path string) error {
+			fp, e := pki.Issue(dir, path, id)
+			if e != nil {
+				return errors.New("cannot issue worker certificate")
+			}
+			approval, stop := context.WithTimeout(invite, 4*time.Second)
+			defer stop()
+			if store.Approve(approval, id, fp) != nil {
+				return errors.New("approval failed, check worker ID and prior approvals")
+			}
+			fmt.Println("Approved worker", id, "for registration within ten minutes")
+			return nil
+		})
 	}
 	fp, err := pki.Issue(dir, args[1], id)
 	if err != nil {

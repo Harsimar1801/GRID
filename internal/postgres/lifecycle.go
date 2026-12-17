@@ -67,7 +67,10 @@ func (s Store) CancelTask(ctx context.Context, id string) error {
 	})
 }
 
-const taskFields = `SELECT a.scheduling_decision,t.attempt_id,t.retry_at,j.priority,j.max_attempts,j.retry_seconds,
+const taskFields = `SELECT CASE WHEN j.project_sha256<>'' AND j.adapter<>'grid.cpu.v1' THEN
+ (SELECT jsonb_agg(jsonb_build_object('attempt',x.ordinal,'stage',s.stage,'at',s.entered_at) ORDER BY x.ordinal,s.position)
+ FROM task_attempts x JOIN runtime_stages s ON s.attempt_id=x.id WHERE x.task_id=t.id) END,
+ CASE WHEN j.adapter='grid.video.v1' AND t.state='completed' THEN 100 WHEN t.state='running' THEN a.video_percent END,a.scheduling_decision,t.attempt_id,t.retry_at,j.priority,` + attemptLimit + `,j.retry_seconds,
  t.id,t.job_id,t.state,t.attempts,t.worker_id,t.expires_at,t.result FROM tasks t JOIN jobs j ON j.id=t.job_id
  LEFT JOIN task_attempts a ON a.id=t.attempt_id `
 
@@ -86,7 +89,7 @@ func (s Store) Tasks(ctx context.Context, id string) ([]execution.Task, error) {
 
 func (s Store) Task(ctx context.Context, id string) (execution.Task, error) {
 	var t execution.Task
-	err := s.Pool.QueryRow(ctx, taskFields+"WHERE t.id=$1", id).Scan(&t.SchedulingDecision, &t.AttemptID, &t.RetryAt, &t.Priority, &t.MaxAttempts, &t.RetrySeconds, &t.ID, &t.JobID, &t.State, &t.Attempts, &t.WorkerID, &t.ExpiresAt, &t.Lines)
+	err := s.Pool.QueryRow(ctx, taskFields+"WHERE t.id=$1", id).Scan(&t.RuntimeStages, &t.VideoPercent, &t.SchedulingDecision, &t.AttemptID, &t.RetryAt, &t.Priority, &t.MaxAttempts, &t.RetrySeconds, &t.ID, &t.JobID, &t.State, &t.Attempts, &t.WorkerID, &t.ExpiresAt, &t.Lines)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = execution.ErrTaskMissing
 	}

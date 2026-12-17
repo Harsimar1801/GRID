@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "GRID Worker",
   "identifier": "local.grid.worker",
-  "version": "0.1.0",
+  "version": "0.2.3",
   "build": {
     "beforeDevCommand": {
       "script": "npm run prepare-native -w apps/desktop",
@@ -33,6 +33,11 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "resources": {"binaries/grid-lines": "grid-lines"},
+    "windows": {
+      "webviewInstallMode": {"type":"downloadBootstrapper","silent":false},
+      "nsis": {"installMode":"currentUser","installerHooks":"hooks.nsh"}
+    },
     "externalBin": ["binaries/grid-worker"],
     "icon": ["icons/icon.ico", "icons/icon.png"]
   }

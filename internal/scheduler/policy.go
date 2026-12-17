@@ -75,22 +75,23 @@ type Task struct {
 }
 
 type Decision struct {
-	Worker       string     `json:"worker"`
-	Strategy     Strategy   `json:"strategy"`
-	Scored       int        `json:"scored"`
-	Eligible     int        `json:"eligible"`
-	Fairness     bool       `json:"fairness_override"`
-	Features     [7]float64 `json:"features"`
-	Score        float64    `json:"score"`
-	Transfer     float64    `json:"transfer_seconds"`
-	Compute      float64    `json:"compute_seconds"`
-	Seconds      float64    `json:"task_seconds"`
-	JobSeconds   float64    `json:"job_seconds"`
-	CPUAvailable float64    `json:"available_cpu"`
-	RAMAvailable int        `json:"available_ram_mib"`
-	QueueDepth   int        `json:"queue_depth"`
-	InputBytes   float64    `json:"estimated_input_bytes"`
-	Balance      *Balance   `json:"balance,omitempty"`
+	Runtime      *RuntimeDecision `json:"runtime,omitempty"`
+	Worker       string           `json:"worker"`
+	Strategy     Strategy         `json:"strategy"`
+	Scored       int              `json:"scored"`
+	Eligible     int              `json:"eligible"`
+	Fairness     bool             `json:"fairness_override"`
+	Features     [7]float64       `json:"features"`
+	Score        float64          `json:"score"`
+	Transfer     float64          `json:"transfer_seconds"`
+	Compute      float64          `json:"compute_seconds"`
+	Seconds      float64          `json:"task_seconds"`
+	JobSeconds   float64          `json:"job_seconds"`
+	CPUAvailable float64          `json:"available_cpu"`
+	RAMAvailable int              `json:"available_ram_mib"`
+	QueueDepth   int              `json:"queue_depth"`
+	InputBytes   float64          `json:"estimated_input_bytes"`
+	Balance      *Balance         `json:"balance,omitempty"`
 }
 
 const MiB = 1 << 20

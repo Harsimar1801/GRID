@@ -116,6 +116,51 @@ test("token stays in memory and an invalid token shows the controller error", as
   ).toEqual([0, 0]);
 });
 
+test("CSV equality preserves matching rows across partitions and checkpoints", async ({
+  page,
+}) => {
+  const token = process.env.GRID_TEST_WEB_TOKEN;
+  test.skip(!token, "Requires a real controller and dataset worker");
+  const header = "key,firstName";
+  const rows = ["a,Imelda", "b,Other", "c,Imelda", "d,Imelda ", "e,Imelda"];
+  await page.goto("/#create");
+  await connect(page, token!);
+  await page.getByLabel("Choose dataset files").setInputFiles({
+    name: "csv-filter-regression.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from([header, ...rows, ""].join("\n")),
+  });
+  await page.getByLabel("Field", { exact: true }).fill("firstName");
+  await page.getByLabel("Comparison").selectOption("eq");
+  await page.getByLabel("Value", { exact: true }).fill("Imelda");
+  await page.getByLabel("Records per partition").fill("2");
+  await page.getByLabel("Checkpoint interval").fill("1");
+  const submitted = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      /\/v1\/datasets\/[^/]+\/jobs$/.test(response.url()),
+  );
+  await page.getByRole("button", { name: "Submit workload" }).click();
+  const response = await submitted;
+  expect(response.ok()).toBeTruthy();
+  expect(response.request().postDataJSON().operation).toEqual({
+    kind: "csv.filter",
+    filter: { field: "firstName", compare: "eq", value: "Imelda" },
+  });
+  expect((await response.json()).partitions).toBe(3);
+  const result = page.getByRole("button", { name: "Download result" });
+  await expect(result).toBeVisible({ timeout: 30_000 });
+  const downloading = page.waitForEvent("download");
+  await result.click();
+  const download = await downloading;
+  const body: Buffer[] = [];
+  for await (const chunk of await download.createReadStream())
+    body.push(Buffer.from(chunk));
+  expect(Buffer.concat(body).toString()).toBe(
+    [header, ...rows.filter((row) => row.split(",")[1] === "Imelda"), ""].join("\n"),
+  );
+});
+
 test("real controller upload, execution, download and monitoring", async ({
   page,
 }) => {

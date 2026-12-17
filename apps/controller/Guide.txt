@@ -1,0 +1,55 @@
+GRID Controller for Windows x64
+
+Use a private Windows account with .NET Framework 4.8, a browser and
+Docker Desktop with a LOCAL Linux engine and Compose v2. The worker
+requires WebView2 and Docker with Linux containers. Allow Windows and
+Docker prompts only if you intend to install those prerequisites.
+
+1. Open GRID Controller from Start. For a trial on one PC, leave the
+   network on This computer only. For other PCs choose the actual private
+   Wi-Fi/Ethernet address first. Reserve that address in your router.
+   Select Create profile and TLS. Do not share this profile.
+2. Prepare services downloads missing images with your permission.
+   Start controller runs database migrations and starts the dashboard.
+   Check services should show Docker, postgres, redis and objects, API,
+   database, dashboard and object storage. Allow a few minutes on first run.
+3. Open dashboard. Use Show token to enter your operator token in Settings.
+   Do not share that token. For each worker enter a new ID like laptop-2
+   and click Invite worker. Share the displayed address and five-minute
+   single-use code privately. Install GRID Worker, pair, review limits,
+   prepare its dataset runtime when asked and explicitly start participation.
+   Revoke worker by ID to withdraw access. Revoke a lost invitation's
+   credential if pairing may have completed. Cancel closes an open invitation.
+4. Only allow trusted worker IPs to reach controller TCP 55051 and,
+   during pairing, TCP 55053. Optional discovery uses UDP 55054 on the
+   worker. Use manual address entry if discovery fails. Never expose
+   dashboard, API, database, Docker or object storage on the LAN.
+5. Stop workers, finish jobs, click Stop services and close the window
+   before uninstalling or upgrading. Stop services also stops this
+   profile's dependencies. If interrupted, check Docker Desktop.
+
+Backup before every upgrade
+- Stop services first. Verify all containers for this grid-lan project
+  are stopped in Docker Desktop. Record the exact project and volume names.
+- Copy the whole %LOCALAPPDATA%\GRID-LAN\controller folder, including
+  .env and certs, to protected encrypted storage. Keep the original path.
+- In Docker Desktop Volumes export this project's _pgdata and _objects
+  volumes to separate local archives. Export both at the same stopped
+  point. Keep the installer, version and archive hashes with the backup.
+  Redis is disposable. Never share the profile, exports or private keys.
+
+Restore with the same release, Docker platform and Windows profile path
+- Keep GRID stopped. Keep an independent copy of any current data.
+  On a clean recovery host restore the private folder to its original
+  absolute path. Reconnect the original IP. Do not create a new profile.
+- Prepare services without starting them. Confirm the project name matches
+  the backup. Import the two archives into their corresponding NEW EMPTY
+  Docker volumes using Docker Desktop. Do not overwrite live volumes.
+  If volume import/export is unavailable or names differ, stop and use
+  administrator-assisted recovery. Do not start with only half a backup.
+- Start controller, check services and verify workers, jobs and downloads.
+  Review revocations made after the backup before allowing LAN connections.
+
+Uninstall via Windows Settings > Apps. Controller data, Docker images and
+volumes are retained. To reuse an earlier installation do not run a second
+launcher simultaneously. No development tools are required.

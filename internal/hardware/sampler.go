@@ -18,6 +18,7 @@ type Reader interface {
 }
 
 type Sampler struct {
+	HideGPU      bool
 	static       func(context.Context, *pb.HardwareProfile)
 	dynamic      func(*pb.HardwareProfile) (ticks, bool)
 	benchmark    func(context.Context) *uint64
@@ -40,6 +41,9 @@ func (s *Sampler) Sample(ctx context.Context) *pb.HardwareProfile {
 	if s.profile == nil {
 		p := &pb.HardwareProfile{OperatingSystem: runtime.GOOS, CpuArchitecture: runtime.GOARCH}
 		s.static(ctx, p)
+		if s.HideGPU {
+			p.Gpus = nil
+		}
 		if ctx.Err() == nil {
 			p.Sha256V1BytesPerSecond = s.benchmark(ctx)
 		}

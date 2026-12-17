@@ -76,6 +76,7 @@ def cli():
     issue = sub.add_parser("issue")
     issue.add_argument("worker_id")
     issue.add_argument("destination", type=Path)
+    sub.add_parser("invite").add_argument("worker_id")
     revoke = sub.add_parser("revoke")
     revoke.add_argument("worker_id")
     sub.add_parser("down")

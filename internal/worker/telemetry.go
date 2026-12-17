@@ -17,6 +17,12 @@ import (
 func (a *Agent) whileRegistered(parent context.Context, client pb.GridServiceClient, session string, logger *slog.Logger, heartbeatInterval time.Duration) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
+	if a.RuntimeInventory != nil {
+		a.runtimeChanged = make(chan struct{}, 1)
+		done := make(chan struct{})
+		go func() { defer close(done); a.reportRuntimes(ctx, client, session, logger) }()
+		defer func() { cancel(); <-done }()
+	}
 	stream, err := client.WorkerStream(ctx)
 	if err != nil {
 		return err
@@ -169,7 +175,7 @@ func (a *Agent) whileRegistered(parent context.Context, client pb.GridServiceCli
 			if prior != next {
 				logger.Info("worker power participation changed", "power_participation", next.String())
 			}
-			logger.Debug("worker telemetry accepted", "battery", profile.BatteryPercent, "charging", profile.Charging, "power", next.String())
+			logger.Debug("worker telemetry accepted", "battery", profile.BatteryPercent, "charging", profile.Charging, "power", next.String(), "gpus", profile.Gpus)
 		}
 	}
 }
