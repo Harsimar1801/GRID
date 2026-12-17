@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"grid.local/grid/internal/scheduler"
+	"grid.local/grid/internal/tailnet"
 )
 
 func write(dir, name string, data []byte) error {
@@ -69,6 +70,13 @@ func InitLAN(dir string, ip net.IP) error {
 		return errors.New("expected a private IPv4 SAN")
 	}
 	return initCA(dir, ip.To4())
+}
+
+func InitTailscale(dir, host string) error {
+	if !tailnet.IPv4(host) {
+		return errors.New("expected a literal Tailscale IPv4 SAN")
+	}
+	return initCA(dir, net.ParseIP(host).To4())
 }
 
 func initCA(dir string, lan net.IP) error {

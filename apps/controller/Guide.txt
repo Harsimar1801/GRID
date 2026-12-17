@@ -24,6 +24,11 @@ Docker prompts only if you intend to install those prerequisites.
    during pairing, TCP 55053. Optional discovery uses UDP 55054 on the
    worker. Use manual address entry if discovery fails. Never expose
    dashboard, API, database, Docker or object storage on the LAN.
+   For optional Tailscale, sign in and authorize devices separately.
+   Select Check Tailscale, then choose the detected IPv4 for a new profile.
+   Limit tailnet and firewall access to those same TCP ports and workers.
+   Enter the approved worker's Tailscale IPv4 for every invitation.
+   Workers enter the controller's overlay address manually.
 5. Stop workers, finish jobs, click Stop services and close the window
    before uninstalling or upgrading. Stop services also stops this
    profile's dependencies. If interrupted, check Docker Desktop.

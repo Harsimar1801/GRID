@@ -18,6 +18,7 @@ import (
 	"grid.local/grid/internal/project"
 	"grid.local/grid/internal/runtimeprofile"
 	"grid.local/grid/internal/scheduler"
+	"grid.local/grid/internal/tailnet"
 	"grid.local/grid/internal/workload/buildjob"
 	"grid.local/grid/internal/workload/javajob"
 	"grid.local/grid/internal/workload/nativejob"
@@ -56,6 +57,7 @@ type Config struct {
 	ArtifactRetention            time.Duration
 	RPC, Token, Database, Redis  string
 	LANWorkers                   bool
+	TailscaleWorkers             bool
 	Objects                      Objects
 	DatasetMaxFile, DatasetQuota int64
 	Offer                        scheduler.Offer
@@ -211,12 +213,22 @@ func read(role string, get func(string) string) (Config, error) {
 		default:
 			return c, errors.New("GRID_LAN_WORKERS must be true or false")
 		}
+		switch get("GRID_TAILSCALE_WORKERS") {
+		case "", "false":
+		case "true":
+			c.TailscaleWorkers = true
+		default:
+			return c, errors.New("GRID_TAILSCALE_WORKERS must be true or false")
+		}
+		if c.LANWorkers && c.TailscaleWorkers {
+			return c, errors.New("select either LAN or Tailscale worker mode")
+		}
 		if !validAddress(c.HTTP, true) || c.HTTP == c.RPC {
 			return c, errors.New("use a separate loopback GRID_HTTP_ADDR")
 		}
 		rpcHost, _, _ := net.SplitHostPort(c.RPC)
-		if c.LANWorkers && !PrivateIPv4(rpcHost) || !c.LANWorkers && !validAddress(c.RPC, true) {
-			return c, errors.New("GRID_RPC_ADDR must be loopback or an explicit private IPv4 address in LAN worker mode")
+		if !c.AllowsWorkerBind(rpcHost) {
+			return c, errors.New("GRID_RPC_ADDR must match the selected loopback, LAN or Tailscale worker mode")
 		}
 		if c.Redis != "" && !validAddress(c.Redis, false) {
 			return c, errors.New("invalid GRID_REDIS_ADDR")
@@ -294,7 +306,7 @@ func read(role string, get func(string) string) (Config, error) {
 				return c, errors.New("project requires configured dataset storage")
 			}
 			host, _, _ := net.SplitHostPort(c.RPC)
-			if role == "worker" && !validAddress(c.RPC, true) && !PrivateIPv4(host) {
+			if role == "worker" && !validAddress(c.RPC, true) && !PrivateIPv4(host) && !tailnet.IPv4(host) {
 				return c, errors.New("project requires loopback or a private IPv4 controller")
 			}
 			if role == "worker" && (!pkg.Allows(c.Offer.WorkerID) || c.ExecutionImageID != pkg.Image()) {
@@ -321,7 +333,7 @@ func read(role string, get func(string) string) (Config, error) {
 				c.PythonBundle = get("GRID_WORKER_PYTHON_BUNDLE")
 				if c.Project != nil || !approval.Placement.Local() || !approval.Allows(c.Offer.WorkerID) || c.ExecutionImageID == "" ||
 					c.PythonBundle == "" || int(c.Offer.MemoryMiB) < approval.RAM ||
-					!validAddress(c.RPC, true) && !PrivateIPv4(host) {
+					!validAddress(c.RPC, true) && !PrivateIPv4(host) && !tailnet.IPv4(host) {
 					return c, errors.New("Python approval requires matching worker identity, resource limits, local bundle, dataset executor and private controller")
 				}
 			}
@@ -341,7 +353,7 @@ func read(role string, get func(string) string) (Config, error) {
 				c.NativeBundle = get("GRID_WORKER_NATIVE_BUNDLE")
 				if c.Project != nil || c.PythonApproval != nil || !approval.Placement.Local() || !approval.Allows(c.Offer.WorkerID) || c.ExecutionImageID == "" ||
 					c.NativeBundle == "" || int(c.Offer.MemoryMiB) < approval.RAM ||
-					!validAddress(c.RPC, true) && !PrivateIPv4(host) {
+					!validAddress(c.RPC, true) && !PrivateIPv4(host) && !tailnet.IPv4(host) {
 					return c, errors.New("native approval requires matching worker identity, resource limits, local bundle, dataset executor and private controller")
 				}
 			}
@@ -361,7 +373,7 @@ func read(role string, get func(string) string) (Config, error) {
 				c.JavaBundle = get("GRID_WORKER_JAVA_BUNDLE")
 				if c.Project != nil || c.PythonApproval != nil || c.NativeApproval != nil || !approval.Placement.Local() || !approval.Allows(c.Offer.WorkerID) ||
 					c.ExecutionImageID == "" || c.JavaBundle == "" || int(c.Offer.MemoryMiB) < approval.RAM ||
-					!validAddress(c.RPC, true) && !PrivateIPv4(host) {
+					!validAddress(c.RPC, true) && !PrivateIPv4(host) && !tailnet.IPv4(host) {
 					return c, errors.New("Java approval requires matching worker identity, resource limits, local bundle, dataset executor and private controller")
 				}
 			}
@@ -397,7 +409,7 @@ func read(role string, get func(string) string) (Config, error) {
 				c.BuildBundle = get("GRID_WORKER_BUILD_BUNDLE")
 				if c.RuntimeCacheBytes == 0 || c.Project != nil || c.PythonApproval != nil || c.NativeApproval != nil || c.JavaApproval != nil ||
 					!a.Placement.Local() || !a.Allows(c.Offer.WorkerID) || c.ExecutionImageID == "" || c.BuildBundle == "" || int(c.Offer.MemoryMiB) < a.RAM ||
-					!validAddress(c.RPC, true) && !PrivateIPv4(host) {
+					!validAddress(c.RPC, true) && !PrivateIPv4(host) && !tailnet.IPv4(host) {
 					return c, errors.New("build approval requires one matching private worker, local bundle, resource limits, approved runtime registry, cache and dataset executor")
 				}
 			}
@@ -422,7 +434,7 @@ func read(role string, get func(string) string) (Config, error) {
 			if role == "worker" {
 				host, _, _ := net.SplitHostPort(c.RPC)
 				if c.RuntimeCacheBytes == 0 || c.Project != nil || c.PythonApproval != nil || c.NativeApproval != nil || c.JavaApproval != nil || c.BuildApproval != nil ||
-					!a.Placement.Local() || !a.Allows(c.Offer.WorkerID) || c.ExecutionImageID == "" || int(c.Offer.MemoryMiB) < a.RAM || !validAddress(c.RPC, true) && !PrivateIPv4(host) {
+					!a.Placement.Local() || !a.Allows(c.Offer.WorkerID) || c.ExecutionImageID == "" || int(c.Offer.MemoryMiB) < a.RAM || !validAddress(c.RPC, true) && !PrivateIPv4(host) && !tailnet.IPv4(host) {
 					return c, errors.New("video requires one approved private worker, dataset executor, cache and matching resource limits")
 				}
 			}
@@ -444,7 +456,7 @@ func read(role string, get func(string) string) (Config, error) {
 			if role == "worker" {
 				host, _, _ := net.SplitHostPort(c.RPC)
 				if c.RuntimeCacheBytes == 0 || c.Project != nil || c.PythonApproval != nil || c.NativeApproval != nil || c.JavaApproval != nil || c.BuildApproval != nil || c.VideoApproval != nil ||
-					!a.Placement.Local() || !a.Allows(c.Offer.WorkerID) || c.ExecutionImageID == "" || int(c.Offer.MemoryMiB) < a.RAM || !validAddress(c.RPC, true) && !PrivateIPv4(host) {
+					!a.Placement.Local() || !a.Allows(c.Offer.WorkerID) || c.ExecutionImageID == "" || int(c.Offer.MemoryMiB) < a.RAM || !validAddress(c.RPC, true) && !PrivateIPv4(host) && !tailnet.IPv4(host) {
 					return c, errors.New("scientific approval requires one private worker, matching limits, dataset executor and cache")
 				}
 			}
@@ -478,6 +490,21 @@ func (c *Config) readRuntimeProfiles(get func(string) string, controller bool) e
 }
 
 const RPCTimeout = 5 * time.Second
+
+func (c Config) RemoteWorkers() bool {
+	return c.LANWorkers || c.TailscaleWorkers
+}
+
+func (c Config) AllowsWorkerBind(host string) bool {
+	switch {
+	case c.TailscaleWorkers:
+		return tailnet.IPv4(host)
+	case c.LANWorkers:
+		return PrivateIPv4(host)
+	default:
+		return validAddress(c.RPC, true)
+	}
+}
 
 // PrivateIPv4 accepts literal RFC 1918 addresses only.
 func PrivateIPv4(host string) bool {

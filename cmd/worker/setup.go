@@ -8,6 +8,7 @@ import (
 	"grid.local/grid/internal/pairing"
 	"grid.local/grid/internal/pki"
 	"grid.local/grid/internal/sandbox"
+	"grid.local/grid/internal/tailnet"
 	"log/slog"
 	"net"
 	"time"
@@ -32,18 +33,38 @@ func setup(ctx context.Context, r desktopRequest) error {
 			return errors.New("No invitation heard. Enter the private address from your administrator.")
 		}
 		slog.Info("setup discovered", "address", rpc)
+	case "setup-tailnet":
+		host, err := tailnet.LocalIPv4(ctx)
+		if err != nil {
+			return err
+		}
+		slog.Info("setup tailnet", "address", host)
 	case "setup-test":
 		rpc := r.Settings.Address
 		if !pairing.Valid(rpc) {
 			return errors.New("Enter the private IPv4 address and port.")
 		}
-		d := net.Dialer{Timeout: 4 * time.Second}
+		d, err := tailnet.Dialer(ctx, rpc, 4*time.Second)
+		if err != nil {
+			return err
+		}
+		host, _, _ := net.SplitHostPort(rpc)
 		if r.Pin == "" {
 			c, e := d.DialContext(ctx, "tcp4", rpc)
 			if e != nil {
-				return errors.New("Cannot reach the controller. Check Wi-Fi, address, port and private firewall.")
+				return errors.New("Cannot reach the controller. Check the private network, device access, port and firewall.")
 			}
 			c.Close()
+			if tailnet.IPv4(host) {
+				probe, err := d.DialContext(ctx, "tcp4", net.JoinHostPort(host, pairing.Port))
+				if err != nil {
+					slog.Info("setup invitation unavailable")
+					return nil
+				}
+				probe.Close()
+				slog.Info("setup invitation reachable")
+				return nil
+			}
 			slog.Info("setup reachable")
 			return nil
 		}

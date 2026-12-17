@@ -19,6 +19,11 @@ internal static class ProfileTests {
             Expect(!Profile.Allowed(IPAddress.Any));
             Expect(Profile.Allowed(IPAddress.Parse("192.168.1.15")));
             Expect(Profile.Allowed(IPAddress.Loopback));
+            Expect(Profile.NetworkMode(IPAddress.Parse("100.64.1.2"),"false","true"));
+            Expect(!Profile.NetworkMode(IPAddress.Parse("100.64.1.2"),"true","true"));
+            Expect(!Profile.NetworkMode(IPAddress.Parse("192.168.1.2"),"false","true"));
+            Expect(!Profile.TailscaleAddress("100.128.0.1"));
+            Expect(!Profile.Addresses().ContainsKey("100.64.1.2"));
             Expect(Profile.Project(@"C:\Users\Test User\AppData\Local\GRID-LAN\controller")=="grid-lan-1c42866aafdd9e22");
             Expect(Profile.Inspect(dir)=="");
             Profile.Create(dir,"127.0.0.1");

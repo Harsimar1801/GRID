@@ -4,6 +4,13 @@
 
 Start with [AGENTS.md](../AGENTS.md), [local setup](../README.md), [architecture and decisions](ARCHITECTURE.md) and [prototype boundaries](ROADMAP.md).
 
+## Prototype 2.5 · Optional Tailscale
+
+- Development branch `codex/prototype-2.5-tailscale` adds local Tailscale detection, a controller IPv4 selector, address-bound GRID TLS, explicit overlay device approval for invitations and worker connection diagnostics. The [private trial guide](TAILSCALE_PRIVATE_TRIAL.md) and [ADR 0048](adr/0048-tailscale-worker-transport.md) describe tailnet grants, the exact worker source-IP check and the existing worker-owner consent step. LAN and offline profiles still work without Tailscale. The controller uses one mode per profile and preserves existing identities. In-place network changes are outside this phase.
+- Passed `go test -count=1 ./internal/tailnet ./internal/config ./internal/pairing ./internal/transport ./cmd/grid-cert ./cmd/controller ./cmd/worker`, `go vet ./...`, `go test -p 3 ./...` and `go test -race -count=1 ./internal/tailnet ./internal/config ./internal/pairing ./internal/transport`. The overlay invitation test uses real TLS over loopback with simulated peer addresses. The first targeted run caught a changed diagnostic string. Restoring the existing wording resolved it.
+- Passed `npm run lint`, `npm run build`, `npm run build:desktop`, `npm run test:desktop` (seven Chromium cases with a simulated native bridge), and `cargo test --release --locked --offline --manifest-path apps/desktop/Cargo.toml` (five native tests). Compiled the Windows controller with the .NET Framework compiler. Profile tests passed with generated certificates and `docker compose config -q`, after correcting the compiler input paths. Linux amd64 cross-build of the controller, certificate tool and worker passed.
+- Tailscale was absent on this host and `grid-cert tailscale-status` returned the missing-client diagnostic. Live tailnet access controls, cross-network enrollment and reconnection, packaged installers, and external fixture-gated checks still require verification. No services were exposed or dependencies installed.
+
 ## Public release preparation · 2026-12-17
 
 [Public release report and handoff](PUBLIC_RELEASE_REPORT.md)

@@ -38,13 +38,26 @@ internal static class Profile {
         var b=ip.GetAddressBytes();
         return b.Length==4 && (ip.Equals(IPAddress.Loopback)||b[0]==10||(b[0]==172&&b[1]>=16&&b[1]<=31)||(b[0]==192&&b[1]==168));
     }
-    internal static Dictionary<string,string> Addresses(){
+    internal static bool TailscaleAddress(string host){
+        IPAddress ip;
+        if(!IPAddress.TryParse(host,out ip)||ip.ToString()!=host)return false;
+        byte[] bytes=ip.GetAddressBytes();
+        return bytes.Length==4&&bytes[0]==100&&bytes[1]>=64&&bytes[1]<=127;
+    }
+    internal static string DetectTailscale(){
+        string host=Run(Path.Combine(App,"grid-cert.exe"),"tailscale-status",App,5,
+            "Tailscale unavailable. Check installation, sign-in, device approval and the local IPv4 interface.");
+        if(!TailscaleAddress(host))throw new InvalidOperationException("Tailscale did not return an active IPv4.");
+        return host;
+    }
+    internal static Dictionary<string,string> Addresses(string overlay=""){
         var result=new Dictionary<string,string>{{"127.0.0.1","This computer only"}};
         foreach(var nic in NetworkInterface.GetAllNetworkInterfaces()){
             if(nic.OperationalStatus!=OperationalStatus.Up) continue;
             foreach(var a in nic.GetIPProperties().UnicastAddresses)
                 if(Allowed(a.Address)&&!IPAddress.IsLoopback(a.Address)) result[a.Address.ToString()]=nic.Name;
         }
+        if(TailscaleAddress(overlay))result[overlay]="Tailscale (private)";
         return result;
     }
     internal static Process Child(string exe,string args,string dir){
@@ -65,7 +78,7 @@ internal static class Profile {
             var stderr=p.StandardError.ReadToEndAsync();
             if(!p.WaitForExit(seconds*1000)){
                 p.Kill();
-                throw new InvalidOperationException("Operation timed out. Check Docker Desktop before retrying.");
+                throw new InvalidOperationException("Operation timed out. "+failure);
             }
             Task.WaitAll(stdout,stderr);
             if(p.ExitCode!=0) throw new InvalidOperationException(failure);
@@ -79,18 +92,26 @@ internal static class Profile {
         if((File.GetAttributes(dir)&FileAttributes.ReparsePoint)!=0||!File.Exists(env))
             throw new InvalidOperationException("Incomplete or linked profile. Restore the original private folder.");
         var lines=File.ReadAllLines(env).Where(s=>s.Contains("=")).Select(s=>s.Split(new[]{'='},2)).ToDictionary(s=>s[0],s=>s[1]);
-        string rpc,lan;
+        string rpc,lan,overlay;
+        if(!lines.TryGetValue("GRID_TAILSCALE_WORKERS",out overlay))overlay="false";
         IPAddress ip;
         if(!lines.TryGetValue("GRID_RPC_ADDR",out rpc)||!lines.TryGetValue("GRID_LAN_WORKERS",out lan)||
-            !IPAddress.TryParse(rpc.Split(':')[0],out ip)||!Allowed(ip)||rpc!=ip.ToString()+":55051"||
-            lan!=(IPAddress.IsLoopback(ip)?"false":"true")||lines["GRID_TLS_DIR"]!="certs"||lines["GRID_HTTP_ADDR"]!="127.0.0.1:55052")
+            !IPAddress.TryParse(rpc.Split(':')[0],out ip)||rpc!=ip.ToString()+":55051"||
+            !NetworkMode(ip,lan,overlay)||lines["GRID_TLS_DIR"]!="certs"||lines["GRID_HTTP_ADDR"]!="127.0.0.1:55052")
             throw new InvalidOperationException("Unsupported profile. Use the original deployment or restore a compatible profile.");
         foreach(string file in new[]{"ca.pem","ca.key","controller.pem","controller.key","operator.token"})
             if(!File.Exists(Path.Combine(dir,"certs",file))) throw new InvalidOperationException("Incomplete certificates. Restore a backup of the original profile.");
         return ip.ToString();
     }
+    internal static bool NetworkMode(IPAddress ip,string lan,string overlay){
+        if(TailscaleAddress(ip.ToString()))return lan=="false"&&overlay=="true";
+        return Allowed(ip)&&overlay=="false"&&lan==(IPAddress.IsLoopback(ip)?"false":"true");
+    }
+    internal static bool Available(string host){
+        return TailscaleAddress(host)?DetectTailscale()==host:Addresses().ContainsKey(host);
+    }
     internal static void Create(string dir,string host){
-        if(!Addresses().ContainsKey(host)) throw new InvalidOperationException("Select a current private interface.");
+        if(!Available(host)) throw new InvalidOperationException("Select a current private interface.");
         if(Inspect(dir)!="") throw new InvalidOperationException("A profile already exists. Its identity has been preserved.");
         string parent=Path.GetDirectoryName(dir);
         Directory.CreateDirectory(parent);
@@ -98,8 +119,8 @@ internal static class Profile {
         string stage=Path.Combine(parent,"setup-"+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(stage);
         try{
-            bool lan=host!="127.0.0.1";
-            Run(Path.Combine(App,"grid-cert.exe"),lan?"init-lan "+host:"init",stage,30,"Certificate creation failed. Check your private folder permissions.");
+            bool overlay=TailscaleAddress(host),lan=host!="127.0.0.1"&&!overlay;
+            Run(Path.Combine(App,"grid-cert.exe"),overlay?"init-tailscale "+host:lan?"init-lan "+host:"init",stage,30,"Certificate creation failed. Check the selected interface and private folder permissions.");
             Directory.Move(Path.Combine(stage,".grid"),Path.Combine(stage,"certs"));
             string pg=Secret();
             File.WriteAllLines(Path.Combine(stage,".env"),new[]{
@@ -107,6 +128,7 @@ internal static class Profile {
                 "GRID_REDIS_ADDR=127.0.0.1:56379","GRID_OBJECT_ADDR=127.0.0.1:59000",
                 "GRID_OBJECT_ACCESS="+Secret(),"GRID_OBJECT_SECRET="+Secret(),"GRID_OBJECT_BUCKET=grid","GRID_OBJECT_TLS=false",
                 "GRID_RPC_ADDR="+host+":55051","GRID_HTTP_ADDR=127.0.0.1:55052","GRID_LAN_WORKERS="+(lan?"true":"false"),
+                "GRID_TAILSCALE_WORKERS="+(overlay?"true":"false"),
                 "GRID_TLS_DIR=certs","GRID_LEASE_SECONDS=60","GRID_HEARTBEAT_INTERVAL=2s","GRID_HEARTBEAT_SUSPECT_AFTER=3",
                 "GRID_HEARTBEAT_OFFLINE_AFTER=6","GRID_CHECKPOINT_RETENTION=24h","GRID_ELASTIC_ENABLED=true"
             },new UTF8Encoding(false));

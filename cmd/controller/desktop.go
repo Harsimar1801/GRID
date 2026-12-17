@@ -21,6 +21,7 @@ import (
 	"grid.local/grid/internal/postgres"
 	"grid.local/grid/internal/scheduler"
 	"grid.local/grid/internal/storage"
+	"grid.local/grid/internal/tailnet"
 )
 
 const dashboardAddress = "127.0.0.1:3000"
@@ -147,7 +148,8 @@ func manage(ctx context.Context, c config.Config, store postgres.Store, lines <-
 				fmt.Fprintln(out, "closed")
 			}
 		case line := <-lines:
-			action, id, _ := strings.Cut(line, " ")
+			action, args, _ := strings.Cut(line, " ")
+			id, peer, _ := strings.Cut(args, " ")
 			switch {
 			case line == "cancel":
 				if done != nil {
@@ -164,7 +166,7 @@ func manage(ctx context.Context, c config.Config, store postgres.Store, lines <-
 				end()
 			case done != nil || !scheduler.ValidID(id):
 				fmt.Fprintln(out, "refused")
-			case action == "revoke":
+			case action == "revoke" && peer == "":
 				tx, end := context.WithTimeout(ctx, 5*time.Second)
 				if store.Revoke(tx, id) != nil {
 					fmt.Fprintln(out, "refused")
@@ -174,8 +176,12 @@ func manage(ctx context.Context, c config.Config, store postgres.Store, lines <-
 				end()
 			case action == "invite":
 				host, _, _ := net.SplitHostPort(c.RPC)
-				if host != "127.0.0.1" && (!c.LANWorkers || !config.PrivateIPv4(host)) {
+				if !c.AllowsWorkerBind(host) || !pairing.ValidPeer(c.RPC, peer) {
 					fmt.Fprintln(out, "refused")
+					continue
+				}
+				if c.TailscaleWorkers && tailnet.RequireLocal(ctx, host) != nil {
+					fmt.Fprintln(out, "tailnet-unavailable")
 					continue
 				}
 				l, e := net.Listen("tcp4", net.JoinHostPort(host, pairing.Port))
@@ -190,7 +196,7 @@ func manage(ctx context.Context, c config.Config, store postgres.Store, lines <-
 				fmt.Fprintln(out, "invite", code)
 				go pairing.Announce(invite, c.RPC)
 				go func(ch chan<- error) {
-					ch <- pairing.Serve(invite, l, c.RPC, c.TLSDir, code, func(path string) error {
+					ch <- pairing.ServePeer(invite, l, c.RPC, c.TLSDir, code, peer, func(path string) error {
 						fp, err := pki.Issue(c.TLSDir, path, id)
 						if err != nil {
 							return err

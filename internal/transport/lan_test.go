@@ -24,17 +24,32 @@ func (registrationService) RegisterWorker(_ context.Context, in *pb.RegisterWork
 }
 
 func TestLANTransportRequiresWorkerCertificate(t *testing.T) {
+	testRemoteWorkerTransport(t, false, "192.168.45.7", "192.168.45.8")
+}
+
+func TestTailscaleTransportRequiresWorkerCertificate(t *testing.T) {
+	testRemoteWorkerTransport(t, true, "100.66.1.1", "100.66.1.2")
+}
+
+func testRemoteWorkerTransport(t *testing.T, overlay bool, host, other string) {
+	t.Helper()
 	dir := t.TempDir()
-	if err := pki.InitLAN(dir, net.ParseIP("192.168.45.7")); err != nil {
+	var err error
+	if overlay {
+		err = pki.InitTailscale(dir, host)
+	} else {
+		err = pki.InitLAN(dir, net.ParseIP(host))
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
-	c := config.Config{TLSDir: dir, LANWorkers: true, RPC: "192.168.45.7:55051", Token: "operator-test-token"}
+	c := config.Config{TLSDir: dir, LANWorkers: !overlay, TailscaleWorkers: overlay, RPC: host + ":55051", Token: "operator-test-token"}
 	server, err := Server(c)
 	if err != nil {
 		t.Fatal(err)
 	}
 	bad := c
-	bad.RPC = "192.168.45.8:55051"
+	bad.RPC = other + ":55051"
 	if unexpected, err := Server(bad); err == nil {
 		unexpected.Stop()
 		t.Fatal("started with a certificate for a different IP")

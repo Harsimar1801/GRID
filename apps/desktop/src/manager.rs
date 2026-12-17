@@ -295,7 +295,7 @@ impl Manager {
                 ()
             }
             "setup-check" | "setup-login" | "setup-unlogin" | "setup-wsl" | "setup-docker"
-            | "setup-prepare" | "setup-test" | "setup-discover"
+            | "setup-prepare" | "setup-test" | "setup-discover" | "setup-tailnet"
                 if consent =>
             {
                 ()
@@ -368,6 +368,7 @@ impl Manager {
             "USERPROFILE",
             "PATHEXT",
             "LOCALAPPDATA",
+            "ProgramFiles",
             "APPDATA",
         ] {
             if let Some(val) = std::env::var_os(key) {
@@ -391,6 +392,9 @@ impl Manager {
         self.mode = action.into();
         if setup {
             self.setup["result"] = Value::Null;
+        }
+        if action == "setup-tailnet" {
+            self.setup["tailnet"] = Value::Null;
         }
         self.category = category.into();
         if runtime {
@@ -519,6 +523,18 @@ impl Manager {
             }
             "setup reachable" if self.mode == "setup-test" => {
                 self.setup["result"] = json!("Port reachable. Pair to verify the certificate.");
+                return;
+            }
+            "setup tailnet" if self.mode == "setup-tailnet" => {
+                self.setup["tailnet"] = json!(field("address"));
+                return;
+            }
+            "setup invitation reachable" if self.mode == "setup-test" => {
+                self.setup["result"] = json!("Controller and invitation ports reachable. Pair to verify the certificate.");
+                return;
+            }
+            "setup invitation unavailable" if self.mode == "setup-test" => {
+                self.setup["result"] = json!("Controller reachable. Invitation port unavailable. Ask the operator to open an invitation and check tailnet access.");
                 return;
             }
             "setup verified" if self.mode == "setup-test" => {

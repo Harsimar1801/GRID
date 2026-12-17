@@ -6,6 +6,7 @@ Prototype 1 remains the default. Prototype 2 is under [private lab release revie
 | --- | --- | --- |
 | 1 · Distributed dataset processing | Trusted private CPU workers run built-in deterministic operations on independent immutable partitions. Persist task results and retry unfinished partitions. | Reproducible multi-host runs, measured resource enforcement, adaptive admission, verified recovery during worker loss and controller restarts. |
 | 2 · General-purpose remote execution | Reviewed, signed and isolated stateless work packages with explicit input, output, filesystem and network grants. | Sandbox, resource quotas, revocation, per-node identity and audit reviewed and tested on each supported OS. No host shell interface. |
+| 2.5 · Private overlay transport | Optional Tailscale IPv4 for the existing worker protocol with explicit device and worker approval. | Verify real devices across networks, scoped tailnet access, manual pairing and reconnection. [Private trial guide](TAILSCALE_PRIVATE_TRIAL.md) |
 | 3 · Distributed applications | Coordinate multiple isolated components, dependencies, service discovery, backpressure and restart policies. | Proven failure containment, placement and resource fairness. No claim of transparent live migration. |
 | 4 · Stateful process migration | Explore controlled checkpoint, transfer and resume on compatible hosts for supported runtimes. | Validate state compatibility, quiescence, encrypted snapshots, rollback, fencing of old owners, and external side-effect handling. |
 

@@ -168,6 +168,17 @@ export function Setup({ s, disabled, act, close, limits }: Props) {
                 )}
               </>
             )}
+            <button onClick={() => run("tailnet")}>Check Tailscale</button>
+            {checks.tailnet && (
+              <p role="status">
+                Your Tailscale IPv4 is <code>{checks.tailnet}</code>.
+              </p>
+            )}
+            <p>
+              For Tailscale, sign in separately and have the administrator
+              authorize this device. Share your Tailscale IPv4 with the operator
+              privately and enter the controller&apos;s overlay IPv4 and port.
+            </p>
             <label>
               Private controller address
               <input

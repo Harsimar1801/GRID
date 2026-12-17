@@ -63,6 +63,11 @@ async function open(page: Page, windows = false) {
                 state.settings.image = "sha256:" + "c".repeat(64);
               if (a.action === "setup-discover")
                 state.setup.result = "192.168.1.12:55051";
+              if (a.action === "setup-tailnet")
+                state.setup.tailnet = "100.66.1.2";
+              if (a.action === "setup-test")
+                state.setup.result =
+                  "Controller and invitation ports reachable.";
               if (a.action === "setup-pair" && a.consent)
                 state.worker = "paired-worker";
               requests.push(a);
@@ -292,6 +297,40 @@ test("Windows setup separates preparation, pairing and dataset consent", async (
   await button("Stop").click();
   await expect(page.getByText("Participation off")).toBeVisible();
 });
+test("Tailscale setup tests the entered controller and finishes with sharing off", async ({
+  page,
+}) => {
+  await open(page, true);
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  await button("Check prerequisites").click();
+  await button("Continue").click();
+  await button("Prepare bundled runtime").click();
+  await button("Continue").click();
+  await button("Check Tailscale").click();
+  await expect(page.getByText("100.66.1.2", { exact: true })).toBeVisible();
+  const address = page.getByLabel("Private controller address");
+  await expect(address).toHaveValue("127.0.0.1:55051");
+  await address.fill("100.66.1.1:55051");
+  await button("Test connection").click();
+  await expect(
+    page.getByText("Controller and invitation ports reachable."),
+  ).toBeVisible();
+  await page.getByLabel("Invitation code").fill("A".repeat(26));
+  await button("Pair and enroll").click();
+  await button("Continue").click();
+  await button("Finish with sharing off").click();
+  await expect(page.getByText("Participation off")).toBeVisible();
+  const actions = await page.evaluate(() => Reflect.get(window, "actions"));
+  expect(actions).toEqual([
+    "setup-check",
+    "setup-prepare",
+    "setup-tailnet",
+    "setup-test",
+    "setup-pair",
+  ]);
+});
+
 test("desktop owner reviews an exact grant separately from participation", async ({
   page,
 }) => {

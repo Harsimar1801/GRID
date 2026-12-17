@@ -5,17 +5,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"grid.local/grid/internal/config"
 	"net"
 	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
+	"grid.local/grid/internal/config"
 	"grid.local/grid/internal/pairing"
 	"grid.local/grid/internal/pki"
 	"grid.local/grid/internal/postgres"
 	"grid.local/grid/internal/scheduler"
+	"grid.local/grid/internal/tailnet"
 	"grid.local/grid/internal/worker"
 )
 
@@ -27,6 +28,14 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) == 1 && args[0] == "tailscale-status" {
+		host, err := tailnet.LocalIPv4(context.Background())
+		if err != nil {
+			return err
+		}
+		fmt.Println(host)
+		return nil
+	}
 	if err := godotenv.Load(); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return errors.New("cannot parse .env")
 	}
@@ -51,8 +60,19 @@ func run(args []string) error {
 		fmt.Println("Local CA, LAN controller certificate and operator token created")
 		return nil
 	}
-	if len(args) != 2 || (args[0] != "issue" && args[0] != "revoke" && args[0] != "invite") {
-		return errors.New("usage: grid-cert init | init-lan PRIVATE_IP | issue NEW_BUNDLE_DIR | invite WORKER_ID | revoke WORKER_ID")
+	if len(args) == 2 && args[0] == "init-tailscale" {
+		if err := tailnet.RequireLocal(context.Background(), args[1]); err != nil {
+			return err
+		}
+		if err := pki.InitTailscale(dir, args[1]); err != nil {
+			return errors.New("cannot initialize private Tailscale certificates, check permissions and existing files")
+		}
+		fmt.Println("Local CA, Tailscale controller certificate and operator token created")
+		return nil
+	}
+	if !(len(args) == 2 && (args[0] == "issue" || args[0] == "revoke") ||
+		(len(args) == 2 || len(args) == 3) && args[0] == "invite") {
+		return errors.New("usage: grid-cert init | init-lan PRIVATE_IP | init-tailscale OVERLAY_IP | tailscale-status | issue NEW_BUNDLE_DIR | invite WORKER_ID [WORKER_OVERLAY_IP] | revoke WORKER_ID")
 	}
 	id := args[1]
 	if args[0] == "issue" {
@@ -93,8 +113,20 @@ func run(args []string) error {
 	if args[0] == "invite" {
 		rpc := os.Getenv("GRID_RPC_ADDR")
 		h, _, _ := net.SplitHostPort(rpc)
-		if !pairing.Valid(rpc) || (config.PrivateIPv4(h) && os.Getenv("GRID_LAN_WORKERS") != "true") {
-			return errors.New("use a loopback or enabled LAN controller profile")
+		peer := ""
+		if len(args) == 3 {
+			peer = args[2]
+		}
+		lan, overlay := os.Getenv("GRID_LAN_WORKERS"), os.Getenv("GRID_TAILSCALE_WORKERS")
+		cfg := config.Config{RPC: rpc, LANWorkers: lan == "true", TailscaleWorkers: overlay == "true"}
+		if (lan != "" && lan != "true" && lan != "false") || (overlay != "" && overlay != "true" && overlay != "false") ||
+			cfg.LANWorkers && cfg.TailscaleWorkers || !pairing.Valid(rpc) || !cfg.AllowsWorkerBind(h) || !pairing.ValidPeer(rpc, peer) {
+			return errors.New("use a matching private controller profile and specify the approved worker IPv4 in Tailscale mode")
+		}
+		if cfg.TailscaleWorkers {
+			if err := tailnet.RequireLocal(ctx, h); err != nil {
+				return err
+			}
 		}
 		info, err := os.Stdout.Stat()
 		if err != nil || info.Mode()&os.ModeCharDevice == 0 {
@@ -110,7 +142,7 @@ func run(args []string) error {
 		fmt.Println("Private one-use code for", id, "at", rpc, "(5 minutes). Share privately and clear your terminal afterwards.")
 		fmt.Println(code)
 		go pairing.Announce(invite, rpc)
-		return pairing.Serve(invite, l, rpc, dir, code, func(path string) error {
+		return pairing.ServePeer(invite, l, rpc, dir, code, peer, func(path string) error {
 			fp, e := pki.Issue(dir, path, id)
 			if e != nil {
 				return errors.New("cannot issue worker certificate")

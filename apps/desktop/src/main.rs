@@ -45,7 +45,7 @@ fn control(
         "stop" => worker.stop(),
         "cancel-task" => worker.cancel_task(task.as_deref().unwrap_or(""))?,
         "setup-check" | "setup-login" | "setup-unlogin" | "setup-wsl" | "setup-docker"
-        | "setup-prepare" | "setup-test" | "setup-discover" | "setup-pair" | "enroll" | "start"
+        | "setup-prepare" | "setup-test" | "setup-discover" | "setup-tailnet" | "setup-pair" | "enroll" | "start"
         | "runtime-inbox" | "runtime-admit" | "runtime-approve" | "runtime-reject"
         | "runtime-revoke" | "runtime-status" | "runtime-prepare" | "runtime-clean" => {
             let child = worker.spawn_request(

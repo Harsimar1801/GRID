@@ -22,6 +22,7 @@ import (
 	"grid.local/grid/internal/recovery"
 	"grid.local/grid/internal/scheduler"
 	"grid.local/grid/internal/storage"
+	"grid.local/grid/internal/tailnet"
 	"grid.local/grid/internal/transport"
 	"grid.local/grid/internal/workload/dataset"
 )
@@ -33,6 +34,12 @@ type endpoints struct{ RPC, HTTP string }
 func run(ctx context.Context, c config.Config, migrateOnly bool, started func(endpoints)) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
+	}
+	if c.TailscaleWorkers && !migrateOnly {
+		host, _, _ := net.SplitHostPort(c.RPC)
+		if err := tailnet.RequireLocal(ctx, host); err != nil {
+			return err
+		}
 	}
 	initCtx, finish := context.WithTimeout(ctx, 15*time.Second)
 	defer finish()

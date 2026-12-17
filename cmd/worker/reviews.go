@@ -21,6 +21,7 @@ import (
 	"grid.local/grid/internal/review"
 	"grid.local/grid/internal/runtimeprofile"
 	"grid.local/grid/internal/sandbox"
+	"grid.local/grid/internal/tailnet"
 	"grid.local/grid/internal/transport"
 )
 
@@ -32,7 +33,7 @@ func desktopReview(parent context.Context, req *desktopRequest, out io.Writer, d
 	ctx, cancel := context.WithTimeout(parent, 90*time.Second)
 	defer cancel()
 	host, _, e := net.SplitHostPort(req.Settings.Address)
-	if e != nil || !(host == "localhost" || net.ParseIP(host).IsLoopback() || config.PrivateIPv4(host)) {
+	if e != nil || !(host == "localhost" || net.ParseIP(host).IsLoopback() || config.PrivateIPv4(host) || tailnet.IPv4(host)) {
 		return refreshReview
 	}
 	if req.Action != "runtime-inbox" && !req.Consent {

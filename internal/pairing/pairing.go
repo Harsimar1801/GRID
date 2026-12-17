@@ -23,6 +23,7 @@ import (
 
 	"grid.local/grid/internal/config"
 	"grid.local/grid/internal/pki"
+	"grid.local/grid/internal/tailnet"
 )
 
 const Port = "55053"
@@ -30,13 +31,13 @@ const beacon = "GRID-pair-v1 "
 
 var encoding = base32.StdEncoding.WithPadding(base32.NoPadding)
 var invalid = errors.New("Pairing failed. Check the private address, invitation code and expiry.")
-var unavailable = errors.New("Cannot reach the invitation. Check Wi-Fi, private firewall and TCP 55053.")
+var unavailable = errors.New("Cannot reach the invitation. Check the private network, device access and TCP 55053.")
 
 func Code() string { return rand.Text() }
 func host(rpc string) string {
 	h, p, e := net.SplitHostPort(rpc)
 	n, err := strconv.Atoi(p)
-	if e != nil || err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != p || (!config.PrivateIPv4(h) && h != "127.0.0.1") {
+	if e != nil || err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != p || (!config.PrivateIPv4(h) && !tailnet.IPv4(h) && h != "127.0.0.1") {
 		return ""
 	}
 	return h
@@ -54,8 +55,13 @@ type bundle struct{ Cert, Key []byte }
 // Serve is deliberately serial. The first authenticated exchange consumes
 // the invitation even if writing the response fails.
 func Serve(ctx context.Context, l net.Listener, rpc, dir, code string, issue func(string) error) error {
+	return ServePeer(ctx, l, rpc, dir, code, "", issue)
+}
+
+// ServePeer additionally scopes an overlay invitation to the approved worker IP.
+func ServePeer(ctx context.Context, l net.Listener, rpc, dir, code, peer string, issue func(string) error) error {
 	defer l.Close()
-	if !Valid(rpc) || len(code) != 26 {
+	if !Valid(rpc) || len(code) != 26 || !ValidPeer(rpc, peer) {
 		return invalid
 	}
 	cert, e := pki.Pair(dir, "controller")
@@ -77,7 +83,7 @@ func Serve(ctx context.Context, l net.Listener, rpc, dir, code string, issue fun
 			return errors.New("invitation closed or expired")
 		}
 		ip, _, _ := net.SplitHostPort(c.RemoteAddr().String())
-		if ip != "127.0.0.1" && !config.PrivateIPv4(ip) {
+		if !allowedPeer(rpc, peer, ip) {
 			c.Close()
 			continue
 		}
@@ -122,6 +128,20 @@ func Serve(ctx context.Context, l net.Listener, rpc, dir, code string, issue fun
 	}
 }
 
+func ValidPeer(rpc, peer string) bool {
+	if h := host(rpc); tailnet.IPv4(h) {
+		return tailnet.IPv4(peer) && peer != h
+	}
+	return peer == ""
+}
+
+func allowedPeer(rpc, peer, ip string) bool {
+	if tailnet.IPv4(host(rpc)) {
+		return ip == peer
+	}
+	return ip == "127.0.0.1" || config.PrivateIPv4(ip)
+}
+
 func Claim(ctx context.Context, rpc, code, dest string) error {
 	return claim(ctx, rpc, net.JoinHostPort(host(rpc), Port), code, dest)
 }
@@ -133,7 +153,11 @@ func claim(ctx context.Context, rpc, endpoint, code, dest string) error {
 	if _, e := os.Lstat(dest); !os.IsNotExist(e) {
 		return errors.New("A bundle already exists. Use Connection to enroll it or contact your administrator.")
 	}
-	c, e := new(net.Dialer).DialContext(ctx, "tcp4", endpoint)
+	dialer, e := tailnet.Dialer(ctx, endpoint, 4*time.Second)
+	if e != nil {
+		return e
+	}
+	c, e := dialer.DialContext(ctx, "tcp4", endpoint)
 	if e != nil {
 		return unavailable
 	}

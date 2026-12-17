@@ -37,6 +37,7 @@ export type Snapshot = {
     wsl?: boolean;
     login?: boolean | null;
     result?: string;
+    tailnet?: string;
   };
   inbox?: {
     arch: string;

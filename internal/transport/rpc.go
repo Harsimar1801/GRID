@@ -22,6 +22,7 @@ import (
 	pb "grid.local/grid/gen/grid/v1"
 	"grid.local/grid/internal/config"
 	"grid.local/grid/internal/pki"
+	"grid.local/grid/internal/tailnet"
 )
 
 func Server(c config.Config) (*grpc.Server, error) {
@@ -35,17 +36,17 @@ func Server(c config.Config) (*grpc.Server, error) {
 	}
 	security := &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{pair},
 		ClientCAs: roots, ClientAuth: tls.VerifyClientCertIfGiven}
-	if c.LANWorkers {
+	if c.RemoteWorkers() {
 		host, _, err := net.SplitHostPort(c.RPC)
 		leaf, certErr := x509.ParseCertificate(pair.Certificate[0])
 		if err != nil || certErr != nil || leaf.VerifyHostname(host) != nil {
-			return nil, errors.New("controller certificate does not cover the configured LAN address")
+			return nil, errors.New("controller certificate does not cover the configured private worker address")
 		}
 		security.ClientAuth = tls.RequireAndVerifyClientCert
 	}
 	return grpc.NewServer(grpc.Creds(credentials.NewTLS(security)), grpc.ConnectionTimeout(5*time.Second),
 		grpc.MaxRecvMsgSize(512<<10), grpc.MaxConcurrentStreams(64),
-		grpc.UnaryInterceptor(authorize(c.Token, c.LANWorkers)), grpc.StreamInterceptor(func(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, next grpc.StreamHandler) error {
+		grpc.UnaryInterceptor(authorize(c.Token, c.RemoteWorkers())), grpc.StreamInterceptor(func(srv any, stream grpc.ServerStream, info *grpc.StreamServerInfo, next grpc.StreamHandler) error {
 			if info.FullMethod != pb.GridService_DownloadReview_FullMethodName && info.FullMethod != pb.GridService_WorkerStream_FullMethodName && info.FullMethod != pb.GridService_FetchInput_FullMethodName && info.FullMethod != pb.GridService_CommitVideo_FullMethodName {
 				return status.Error(codes.PermissionDenied, "unknown stream")
 			}
@@ -131,7 +132,7 @@ func dial(c config.Config, worker bool) (*grpc.ClientConn, error) {
 		}
 		security.Certificates = []tls.Certificate{pair}
 	}
-	return grpc.NewClient(c.RPC, grpc.WithTransportCredentials(credentials.NewTLS(security)), grpc.WithIdleTimeout(0),
+	options := []grpc.DialOption{grpc.WithTransportCredentials(credentials.NewTLS(security)), grpc.WithIdleTimeout(0),
 		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 			ctx, cancel := context.WithTimeout(ctx, config.RPCTimeout)
 			defer cancel()
@@ -139,5 +140,16 @@ func dial(c config.Config, worker bool) (*grpc.ClientConn, error) {
 				ctx = metadata.AppendToOutgoingContext(ctx, "authorization", "Bearer "+c.Token)
 			}
 			return invoke(ctx, method, req, reply, cc, opts...)
+		})}
+	host, _, _ := net.SplitHostPort(c.RPC)
+	if worker && tailnet.IPv4(host) {
+		options = append(options, grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
+			dialer, err := tailnet.Dialer(ctx, c.RPC, config.RPCTimeout)
+			if err != nil {
+				return nil, err
+			}
+			return dialer.DialContext(ctx, "tcp4", c.RPC)
 		}))
+	}
+	return grpc.NewClient(c.RPC, options...)
 }

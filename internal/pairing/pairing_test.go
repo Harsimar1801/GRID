@@ -68,3 +68,77 @@ func TestOneTimeInvitation(t *testing.T) {
 		}
 	}
 }
+
+// A real local TLS exchange with a simulated overlay source address.
+// The first connection represents a different device holding the right code.
+func TestOverlayInvitationRequiresApprovedPeer(t *testing.T) {
+	dir := t.TempDir()
+	const rpc = "100.66.1.1:55051"
+	const peer = "100.66.1.2"
+	if err := pki.InitTailscale(dir, "100.66.1.1"); err != nil {
+		t.Fatal(err)
+	}
+	for _, rejected := range []string{"", "100.66.1.1", "192.168.1.1", "::ffff:100.66.1.2"} {
+		if ValidPeer(rpc, rejected) {
+			t.Fatalf("accepted invalid peer %q", rejected)
+		}
+	}
+	if !ValidPeer(rpc, peer) || hint(beacon+rpc, "100.66.1.1") != "" {
+		t.Fatal("valid invitation peer or LAN discovery scope is incorrect")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	l, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	code := Code()
+	done := make(chan error, 1)
+	issued := 0
+	go func() {
+		done <- ServePeer(ctx, &sourceListener{Listener: l}, rpc, dir, code, peer, func(path string) error {
+			issued++
+			_, err := pki.Issue(dir, path, "approved-worker")
+			return err
+		})
+	}()
+	dest := filepath.Join(t.TempDir(), "bundle")
+	if claim(ctx, rpc, l.Addr().String(), code, dest) == nil {
+		t.Fatal("different overlay device claimed the invitation")
+	}
+	if err := claim(ctx, rpc, l.Addr().String(), code, dest); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil || issued != 1 {
+		t.Fatalf("issued=%d err=%v", issued, err)
+	}
+	if claim(ctx, rpc, l.Addr().String(), code, dest+"-replay") == nil {
+		t.Fatal("overlay invitation was reusable")
+	}
+}
+
+type sourceListener struct {
+	net.Listener
+	seen bool
+}
+
+func (l *sourceListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	source := "100.66.1.3"
+	if l.seen {
+		source = "100.66.1.2"
+	}
+	l.seen = true
+	return sourceConn{conn, &net.TCPAddr{IP: net.ParseIP(source), Port: 30000}}, nil
+}
+
+type sourceConn struct {
+	net.Conn
+	source net.Addr
+}
+
+func (c sourceConn) RemoteAddr() net.Addr { return c.source }

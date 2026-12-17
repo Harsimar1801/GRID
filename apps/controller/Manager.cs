@@ -11,12 +11,12 @@ using System.Windows.Forms;
 internal sealed class Manager : Form {
     readonly Label note=new Label(), state=new Label(), health=new Label();
     readonly ComboBox network=new ComboBox();
-    readonly TextBox worker=new TextBox(), secret=new TextBox();
+    readonly TextBox worker=new TextBox(), secret=new TextBox(), peer=new TextBox();
     readonly FlowLayoutPanel page=new FlowLayoutPanel();
     readonly Button create,prepare,start,stop,open,token,invite,cancel,revoke,check;
     readonly System.Windows.Forms.Timer hide=new System.Windows.Forms.Timer{Interval=30000};
     bool busy,running,inviting,closing;
-    string host="";
+    string host="",overlay="";
     Process engine;
     static readonly Color Ink=Color.FromArgb(19,34,63),Blue=Color.FromArgb(73,70,214);
     [STAThread] static void Main(){
@@ -55,7 +55,8 @@ internal sealed class Manager : Form {
         page.Controls.Add(TextLine("01   Private network",12,33,true));
         network.DropDownStyle=ComboBoxStyle.DropDownList;network.Width=390;
         Row(network,create=Btn("Create profile and TLS",Create,true));
-        page.Controls.Add(TextLine("Choose this computer only or a trusted LAN. GRID never opens firewall rules.",10,27,false));
+        page.Controls.Add(TextLine("Choose this computer, a trusted LAN or optional Tailscale.",10,27,false));
+        Row(Btn("Check Tailscale",CheckTailscale));
         page.Controls.Add(TextLine("02   Dependencies",12,35,true));
         Row(check=Btn("Check services",Diagnostics),Btn("Docker setup guide",()=>Process.Start("https://docs.docker.com/desktop/setup/install/windows-install/")),prepare=Btn("Prepare services",Prepare));
         health=TextLine("Docker Desktop  /  Linux containers  /  Compose v2",10,44,false);page.Controls.Add(health);
@@ -66,6 +67,10 @@ internal sealed class Manager : Form {
         page.Controls.Add(TextLine("Enter a unique worker ID. Share only the one-use code and controller address privately.",10,28,false));
         worker.Width=190;worker.MaxLength=64;worker.AccessibleName="Worker ID";
         Row(worker,invite=Btn("Invite worker",()=>Decision(false)),cancel=Btn("Cancel invitation",()=>Send("cancel")),revoke=Btn("Revoke worker",()=>Decision(true)));
+        peer.Width=180;peer.MaxLength=15;peer.AccessibleName="Authorized worker Tailscale IPv4";
+        var peerLabel=TextLine("Authorized worker Tailscale IPv4",10,32,false);
+        peerLabel.Width=255;
+        Row(peerLabel,peer);
         secret.ReadOnly=true;secret.Width=530;secret.AccessibleName="Private code or operator token";secret.Font=new Font("Consolas",10);
         Row(secret,Btn("Hide",Clear));
         Row(Btn("Backup and recovery guide",()=>Process.Start(Path.Combine(Profile.App,"Guide.txt"))),Btn("Refresh interfaces",()=>{if(!busy&&!running)RefreshProfile();}));
@@ -85,6 +90,8 @@ internal sealed class Manager : Form {
         start.Enabled=prepare.Enabled;stop.Enabled=!busy&&host!="";
         token.Enabled=open.Enabled=running&&!busy&&!inviting;
         invite.Enabled=revoke.Enabled=token.Enabled;worker.Enabled=invite.Enabled;
+        peer.Parent.Visible=Profile.TailscaleAddress(host);
+        peer.Enabled=invite.Enabled;
         cancel.Enabled=running&&inviting&&!busy;
         state.Text=host==""?"First launch   /   Sharing off":(running?"Online":"Stopped")+"   /   "+host+":55051";
     }
@@ -92,12 +99,22 @@ internal sealed class Manager : Form {
         try{
             host=Profile.Inspect(Profile.Home);
             network.Items.Clear();
-            foreach(var item in Profile.Addresses())
+            foreach(var item in Profile.Addresses(overlay))
                 if(host==""||item.Key==host) network.Items.Add(item.Key+"   /   "+item.Value);
             if(network.Items.Count>0)network.SelectedIndex=0;
-            note.Text=network.Items.Count==0?"Reconnect to the saved network. The profile and certificates remain unchanged.":host==""?"Create a private profile first. Then prepare services and start the controller.":"Existing profile found. Prepare missing services or start with installed images.";
+            note.Text=network.Items.Count==0?"Reconnect to the saved network. For an overlay profile, use Check Tailscale.":host==""?"Create a private profile first. Then prepare services and start the controller.":"Existing profile found. Prepare missing services or start with installed images.";
         }catch{host="";network.Items.Clear();note.Text="Profile unavailable. Check permissions and restore the complete original profile.";}
         UpdateButtons();
+    }
+    void CheckTailscale(){
+        if(busy||inviting)return;
+        string detected="";
+        if(!running){overlay="";RefreshProfile();}
+        Work("Checking the local Tailscale client…",()=>{detected=Profile.DetectTailscale();},()=>{
+            overlay=detected;
+            if(!running)RefreshProfile();
+            note.Text="Tailscale IPv4 "+overlay+". Approve devices and scope port access in your tailnet.";
+        });
     }
     async void Work(string message,Action operation,Action complete){
         if(busy)return;
@@ -109,7 +126,8 @@ internal sealed class Manager : Form {
     }
     void Create(){
         var ip=network.Text.Split(' ')[0];
-        if(!Yes("Create private credentials and TLS for "+ip+"?\nOnly start on a trusted network. Existing data will be retained."))return;
+        string detail=Profile.TailscaleAddress(ip)?"\nAuthorize devices and restrict tailnet access to approved workers before startup.":"\nOnly start on a trusted network.";
+        if(!Yes("Create private credentials and TLS for "+ip+"?"+detail+"\nExisting data will be retained."))return;
         Work("Creating a private profile…",()=>Profile.Create(Profile.Home,ip),RefreshProfile);
     }
     void Prepare(){
@@ -140,7 +158,7 @@ internal sealed class Manager : Form {
         busy=true;UpdateButtons();note.Text="Starting dependencies and checking service health…";
         try{
             await Task.Run(()=>{
-                if(Profile.Inspect(Profile.Home)!=host||!Profile.Addresses().ContainsKey(host))throw new InvalidOperationException("Reconnect to the saved network.");
+                if(Profile.Inspect(Profile.Home)!=host||!Profile.Available(host))throw new InvalidOperationException("Reconnect to the saved network.");
                 Profile.CheckDocker();
                 Profile.Compose("up -d --wait --wait-timeout 310 --pull never --no-build");
             });
@@ -154,6 +172,7 @@ internal sealed class Manager : Form {
                         case "paired":FinishInvite("Certificate issued. Complete registration within ten minutes.");break;
                         case "closed":FinishInvite("Invitation closed, expired or declined. Check the worker ID and existing enrollment.");break;
                         case "port-busy":FinishInvite("Invitation port 55053 is busy.");break;
+                        case "tailnet-unavailable":FinishInvite("Tailscale address unavailable. Reconnect to the saved tailnet.");break;
                         case "refused":FinishInvite("Request refused. Check worker identity, connectivity and prior enrollment.");break;
                         case "revoked":FinishInvite("Worker credential revoked.");break;
                         case "storage-ok":note.Text="Object storage ready. Use the dashboard to inspect workers.";break;
@@ -194,8 +213,15 @@ internal sealed class Manager : Form {
         if(!System.Text.RegularExpressions.Regex.IsMatch(id,@"\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\z")){
             note.Text="Use a worker ID such as laptop-2. Start with a letter or digit.";return;
         }
-        if(!Yes(retiring?"Revoke access for "+id+"?":"Open one temporary invitation for "+id+" at "+host+" for five minutes?"))return;
-        Clear();inviting=true;UpdateButtons();Send((retiring?"revoke ":"invite ")+id);
+        string approved=peer.Text.Trim(),suffix="";
+        if(!retiring&&Profile.TailscaleAddress(host)){
+            if(!Profile.TailscaleAddress(approved)||approved==host){note.Text="Enter the approved remote worker's Tailscale IPv4.";return;}
+            suffix=" "+approved;
+        }
+        string prompt=retiring?"Revoke access for "+id+"?":"Open one temporary invitation for "+id+" at "+host+" for five minutes?";
+        if(suffix!="")prompt+="\nConfirm that your tailnet administrator authorized the worker at "+approved+".";
+        if(!Yes(prompt))return;
+        Clear();inviting=true;UpdateButtons();Send((retiring?"revoke ":"invite ")+id+suffix);
     }
     void ShowToken(){
         if(!Yes("Reveal the private operator token for 30 seconds? Keep it off screen shares and other devices."))return;
