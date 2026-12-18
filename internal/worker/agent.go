@@ -45,6 +45,9 @@ const (
 // finish before the caller closes the channel.
 type Agent struct {
 	runtimeChanged   chan struct{}
+	active           atomic.Bool
+	resumable        bool
+	transferring     atomic.Bool
 	RuntimeInventory func(context.Context) runtimeprofile.Snapshot
 	Project          *project.Package
 	Python           *sandbox.Python
@@ -122,6 +125,7 @@ func (a *Agent) Run(ctx context.Context) {
 					return
 				}
 				session = registration.GetSessionId()
+				a.resumable = registration.GetResumableTransfers()
 				transition(Registered, "cluster_id", registration.GetClusterId(), "cpu_limit", a.Offer.CPU,
 					"ram_limit_mib", a.Offer.MemoryMiB, "task_limit", a.MaxConcurrentTasks)
 				if a.OnRegistered != nil {

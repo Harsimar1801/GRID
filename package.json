@@ -4,7 +4,7 @@
   "workspaces": [
     "apps/web",
     "apps/desktop",
-    "apps/site"
+    "apps/website"
   ],
   "scripts": {
     "dev": "npm run dev -w apps/web",
@@ -17,11 +17,11 @@
     "release:desktop": "npm run desktop -- build && npm run verify:desktop",
     "build:desktop": "npm run build -w apps/desktop",
     "test:desktop": "npm test -w apps/desktop",
-    "dev:site": "npm run dev -w apps/site",
-    "build:site": "npm run build -w apps/site",
-    "lint:site": "npm run lint -w apps/site",
-    "preview:site": "npm run preview -w apps/site",
-    "test:site": "npm run test -w apps/site"
+    "dev:site": "npm run dev -w apps/website",
+    "build:site": "npm run build -w apps/website",
+    "lint:site": "npm run lint -w apps/website",
+    "preview:site": "npm run preview -w apps/website",
+    "test:site": "npm run test -w apps/website"
   },
   "devDependencies": {
     "@bufbuild/buf": "1.76.0",

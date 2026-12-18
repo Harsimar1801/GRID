@@ -206,6 +206,18 @@ func TestReviewTransfer(t *testing.T) {
 	if !bytes.Equal(got.Bytes(), zip.Bytes()) {
 		t.Fatal("project changed")
 	}
+	q.Offset = uint64(zip.Len() / 2)
+	suffix, err := c.DownloadReview(ctx, q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chunk, err := suffix.Recv()
+	if err != nil || chunk.GetOffset() != q.Offset || !bytes.Equal(chunk.Data, zip.Bytes()[q.Offset:]) {
+		t.Fatal("incorrect resumed ZIP", err)
+	}
+	if _, err = suffix.Recv(); err != io.EOF {
+		t.Fatal("invalid ZIP end", err)
+	}
 	if e = l.request("POST", "/v1/approval-requests", fmt.Sprintf(`{"withdraw":%q,"digest":%q}`, r.ID, r.Digest), 200, nil); e != nil {
 		t.Fatal(e)
 	}

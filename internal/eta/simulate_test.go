@@ -167,3 +167,17 @@ func TestETASmoothingAndConfidence(t *testing.T) {
 		}
 	}
 }
+
+func TestWANForecastAfterStaging(t *testing.T) {
+	s := trace(1)
+	w, j := s.Workers[0], s.Jobs[0]
+	task := j.Tasks[0]
+	w.RTT = .25
+	if cost := s.service(w, j, task); math.Abs(cost.seconds-5.5) > 1e-9 {
+		t.Fatal("missing round trips", cost)
+	}
+	task.Transferred = true
+	if cost := s.service(w, j, task); math.Abs(cost.seconds-4.25) > 1e-9 {
+		t.Fatal("charged twice for staged input", cost)
+	}
+}

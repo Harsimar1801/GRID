@@ -31,7 +31,7 @@ All units are seconds and bytes. For each eligible worker, GRID estimates
 
 `task_seconds = (preparation + input_transfer + compute + artifact_retrieval) / max(0.25, reliability)`
 
-The scheduler reuses the [dataset network and reliability estimators](SCHEDULING.md#formulas). Transfer is input bytes divided by observed network rate. Retrieval is estimated output bytes divided by that rate. These include worker-to-controller delivery. Project ZIPs are already on the worker. A missing runtime image or required dependency blocks admission until its owner prepares it.
+The scheduler reuses the [dataset network and reliability estimators](SCHEDULING.md#formulas). Transfer is input bytes divided by observed network rate plus one smoothed RPC round trip. Retrieval is estimated output bytes divided by that rate plus one round trip. The weighted network feature uses the combined byte estimate. These include worker-to-controller delivery. Project ZIPs are already on the worker. A missing runtime image or required dependency blocks admission until its owner prepares it.
 
 For a cold start, preparation is 0.25 s plus ZIP bytes at 100 MiB/s and 0.01 s per declared dependency for local loading. A verified build-result hit uses 0.15 s plus ZIP verification. The CPU work priors below are divided by approved CPU fraction and relative benchmark rate, with a 0.1 floor for each. Relative benchmark rate is measured SHA-256 bytes/s divided by 200 MiB/s.
 

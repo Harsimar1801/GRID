@@ -65,7 +65,7 @@ func TestStalledInputStops(t *testing.T) {
 			close(drain)
 			limit = time.Second
 		}
-		err := sendInputChunk(t.Context(), drain, stream, []byte("test"), limit)
+		err := sendInputChunk(t.Context(), drain, stream, &pb.FetchInputResponse{Data: []byte("test")}, limit)
 		close(stream.release)
 		if status.Code(err) != want {
 			t.Fatal(err)

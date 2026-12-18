@@ -6,7 +6,8 @@ import json
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
-from release import OUTPUT, ROOT, VERSION
+from preview import release_version
+from release import ROOT, release_output
 
 REPOSITORY = "Harsimar1801/GRID"
 
@@ -22,8 +23,8 @@ def fetch(url, limit):
         return response.read(limit + 1)
 
 
-def verify_published(expected):
-    tag = f"v{VERSION}"
+def verify_published(expected, version):
+    tag = f"v{version}"
     release = json.loads(fetch(f"https://api.github.com/repos/{REPOSITORY}/releases/tags/{tag}", 1024**2))
     if release["tag_name"] != tag or release["draft"] or not release["prerelease"]:
         raise ValueError("Unexpected public release metadata")
@@ -41,9 +42,14 @@ def verify_published(expected):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--published", action="store_true", help="Download all public assets from GitHub without credentials")
+    release_version(parser)
     args = parser.parse_args()
-    expected = json.loads((ROOT / "apps/site/assets.json").read_bytes())
-    folder = OUTPUT / "assets"
+    output = release_output(args.version)
+    catalog = ROOT / "apps/website"
+    release = json.loads((catalog / "release.json").read_bytes())
+    inventory = "assets.json" if release["tag"] == f"v{args.version}" else f"assets-v{args.version}.json"
+    expected = json.loads((catalog / inventory).read_bytes())
+    folder = output / "assets"
     if {p.name for p in folder.iterdir()} != set(expected):
         raise ValueError("Unexpected staged asset inventory")
     for name, info in expected.items():
@@ -51,15 +57,15 @@ def main():
     sums = [f'{info["sha256"]}  {name}' for name, info in expected.items() if name != "SHA256SUMS.txt"]
     if sorted(sums) != sorted((folder / "SHA256SUMS.txt").read_text().splitlines()):
         raise ValueError("Checksum manifest disagrees with the website")
-    draft = json.loads((OUTPUT / "release.json").read_bytes())
+    draft = json.loads((output / "release.json").read_bytes())
     if (draft["tag_name"], draft["draft"], draft["prerelease"], draft["make_latest"]) != (
-        f"v{VERSION}", True, True, "false"
-    ) or draft["body"] != (folder / "RELEASE_NOTES.md").read_text(encoding="utf8"):
+        f"v{args.version}", True, True, "false"
+    ) or draft["body"] != (folder / "RELEASE_NOTES.md").read_bytes().decode("utf8"):
         raise ValueError("Unexpected staged draft metadata")
     print(f"Verified {len(expected)} staged files, checksum manifest and draft metadata")
     if args.published:
         try:
-            verify_published(expected)
+            verify_published(expected, args.version)
         except HTTPError as error:
             parser.exit(1, f"GitHub returned HTTP {error.code} for {error.url}\n")
         except URLError as error:

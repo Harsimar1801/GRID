@@ -2,15 +2,20 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
-import { verifiedFiles } from "./release.mjs";
+import { verifiedFiles, verifyGitHubRelease } from "./release.mjs";
+import release from "../release.json" with { type: "json" };
 
-const dir = "../../dist/windows/technical-preview/github/assets";
+const dir =
+  "../../dist/windows/technical-preview/" +
+  release.tag.slice(1) +
+  "/github/assets";
 const mode =
   process.env.GRID_SITE_DOWNLOADS ||
   (!process.env.VERCEL && existsSync(dir) ? "local" : "pending");
 if (!["local", "pending", "github"].includes(mode))
   throw Error("Unknown download mode");
 const files = mode === "local" ? verifiedFiles(dir) : [];
+if (mode === "github") await verifyGitHubRelease();
 console.log("GRID static site download mode", mode);
 execFileSync(
   process.execPath,

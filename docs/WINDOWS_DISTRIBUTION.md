@@ -1,5 +1,7 @@
 # Standalone GRID for Windows x64
 
+For the v0.2.5 candidate, see the [release review](PROTOTYPE_2_5_RELEASE_REPORT.md) and [private overlay trial](TAILSCALE_PRIVATE_TRIAL.md). The tables below describe the earlier v0.2.3 local distribution.
+
 Version 0.2.3 is a local, unsigned distribution for trusted private computers. Transfer the controller installer to the controller and the worker installer to each contributing PC. Both can be installed on the same PC. End users do not need the repository, Go, Node.js, Rust, Python, Codex or a separate database installation.
 
 | File in `dist/windows/0.2.3/` | Contents |

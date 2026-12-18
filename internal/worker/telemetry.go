@@ -6,26 +6,31 @@ import (
 	"runtime"
 	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-
+	"google.golang.org/protobuf/proto"
 	pb "grid.local/grid/gen/grid/v1"
+	"grid.local/grid/internal/transfer"
 )
 
-// One stream and one acknowledgement per frame. A blocked exchange cancels
-// the entire stream, causing the agent to back off and register a new session.
-func (a *Agent) whileRegistered(parent context.Context, client pb.GridServiceClient, session string, logger *slog.Logger, heartbeatInterval time.Duration) error {
+// A transport reconnect can preserve a live registration. Sequence numbers
+// belong to one stream only. Neither replacing a stream nor sending a
+// heartbeat extends a task lease.
+type frameStream struct {
+	grpc.BidiStreamingClient[pb.WorkerStreamRequest, pb.WorkerStreamResponse]
+	ctx      context.Context
+	cancel   context.CancelFunc
+	replies  chan error
+	sequence uint64
+}
+
+func openFrames(parent context.Context, client pb.GridServiceClient) (*frameStream, error) {
 	ctx, cancel := context.WithCancel(parent)
-	defer cancel()
-	if a.RuntimeInventory != nil {
-		a.runtimeChanged = make(chan struct{}, 1)
-		done := make(chan struct{})
-		go func() { defer close(done); a.reportRuntimes(ctx, client, session, logger) }()
-		defer func() { cancel(); <-done }()
-	}
 	stream, err := client.WorkerStream(ctx)
 	if err != nil {
-		return err
+		cancel()
+		return nil, err
 	}
 	replies := make(chan error, 1)
 	go func() {
@@ -45,29 +50,74 @@ func (a *Agent) whileRegistered(parent context.Context, client pb.GridServiceCli
 		}
 	}()
 
-	var sequence uint64
+	return &frameStream{BidiStreamingClient: stream, ctx: ctx, cancel: cancel, replies: replies}, nil
+}
+
+func (s *frameStream) exchange(message *pb.WorkerStreamRequest) error {
+	s.sequence++
+	// A sent protobuf may still be referenced by the previous transport.
+	if message.Sequence != 0 {
+		message = proto.Clone(message).(*pb.WorkerStreamRequest)
+	}
+	message.Sequence = s.sequence
+	timer := time.AfterFunc(5*time.Second, s.cancel)
+	defer timer.Stop()
+	err := s.Send(message)
+	select {
+	case replyErr := <-s.replies:
+		if replyErr != nil {
+			return replyErr
+		}
+		return err
+	case <-s.ctx.Done():
+		return status.Error(codes.DeadlineExceeded, "worker stream timed out")
+	}
+}
+
+func (a *Agent) whileRegistered(parent context.Context, client pb.GridServiceClient, session string, logger *slog.Logger, heartbeatInterval time.Duration) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	if a.RuntimeInventory != nil {
+		a.runtimeChanged = make(chan struct{}, 1)
+		done := make(chan struct{})
+		go func() { defer close(done); a.reportRuntimes(ctx, client, session, logger) }()
+		defer func() { cancel(); <-done }()
+	}
+	stream, err := openFrames(ctx, client)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if stream != nil {
+			stream.cancel()
+		}
+	}()
+	var lastRTT uint32
 	send := func(message *pb.WorkerStreamRequest) error {
-		sequence++
 		message.WorkerId = a.Offer.WorkerID
 		message.SessionId = session
-		message.Sequence = sequence
-		timeout := time.AfterFunc(5*time.Second, cancel)
-		defer timeout.Stop()
-		err := stream.Send(message)
-		if err != nil && ctx.Err() != nil {
-			return err
-		}
-		select {
-		case replyErr := <-replies:
-			if replyErr != nil {
-				return replyErr
+		attempt := func() error {
+			if stream == nil {
+				next, e := openFrames(ctx, client)
+				if e != nil {
+					return e
+				}
+				stream = next
 			}
-			return err
-		case <-ctx.Done():
-			return status.Error(codes.DeadlineExceeded, "worker stream timed out")
+			start := time.Now()
+			if err := stream.exchange(message); err != nil {
+				stream.cancel()
+				stream = nil
+				return err
+			}
+			lastRTT = uint32(min(5000000, max(1, time.Since(start).Microseconds())))
+			return nil
 		}
+		if a.active.Load() {
+			return transfer.Retry(ctx, attempt)
+		}
+		return attempt()
 	}
-
 	// Older controllers omit the interval and expect the original cadence.
 	if heartbeatInterval == 0 {
 		heartbeatInterval = 10 * time.Second
@@ -114,7 +164,7 @@ func (a *Agent) whileRegistered(parent context.Context, client pb.GridServiceCli
 		defer func() { cancel(); <-stopped }()
 	}
 	beat := func() error {
-		return send(&pb.WorkerStreamRequest{Payload: &pb.WorkerStreamRequest_Heartbeat{Heartbeat: &pb.Heartbeat{}}})
+		return send(&pb.WorkerStreamRequest{Payload: &pb.WorkerStreamRequest_Heartbeat{Heartbeat: &pb.Heartbeat{RoundTripMicros: lastRTT}}})
 	}
 	if err := beat(); err != nil {
 		return err
@@ -143,11 +193,18 @@ func (a *Agent) whileRegistered(parent context.Context, client pb.GridServiceCli
 			return err
 		case <-ctx.Done():
 			return ctx.Err()
-		case err := <-replies:
+		case err := <-stream.replies:
 			if err == nil {
 				return status.Error(codes.DataLoss, "unexpected acknowledgement")
 			}
-			return err
+			if !a.active.Load() || !transfer.Transient(err) {
+				return err
+			}
+			stream.cancel()
+			stream = nil
+			if err := beat(); err != nil {
+				return err
+			}
 		case <-heartbeat.C:
 			if err := beat(); err != nil {
 				return err

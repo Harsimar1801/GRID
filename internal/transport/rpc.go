@@ -105,6 +105,9 @@ func Dial(c config.Config) (*grpc.ClientConn, error)       { return dial(c, fals
 func DialWorker(c config.Config) (*grpc.ClientConn, error) { return dial(c, true) }
 
 func dial(c config.Config, worker bool) (*grpc.ClientConn, error) {
+	if worker && !config.WorkerEndpoint(c.RPC) {
+		return nil, errors.New("private controller address required")
+	}
 	roots, err := pki.Roots(c.TLSDir)
 	if err != nil {
 		return nil, errors.New("load trusted controller CA failed")
@@ -132,7 +135,7 @@ func dial(c config.Config, worker bool) (*grpc.ClientConn, error) {
 		}
 		security.Certificates = []tls.Certificate{pair}
 	}
-	options := []grpc.DialOption{grpc.WithTransportCredentials(credentials.NewTLS(security)), grpc.WithIdleTimeout(0),
+	options := []grpc.DialOption{grpc.WithTransportCredentials(credentials.NewTLS(security)), grpc.WithIdleTimeout(0), grpc.WithNoProxy(),
 		grpc.WithUnaryInterceptor(func(ctx context.Context, method string, req, reply any, cc *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
 			ctx, cancel := context.WithTimeout(ctx, config.RPCTimeout)
 			defer cancel()

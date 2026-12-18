@@ -18,4 +18,10 @@ For source builds, use a fresh private configuration with disposable data. Run `
 | TLS failure | Check the exact address, clocks and the original controller profile and worker bundle. |
 | Paired but idle | Review limits and explicitly start participation. |
 
+## Interrupted transfers
+
+Upgrade the controller first so migration 033 runs before the new scheduler starts. Then upgrade the worker and CLI. Reuse the existing certificates and review participation before starting. The new controller accepts older workers. Both ends need the new protocol for resumable worker transfers. Local CLI downloads of managed artifacts use authenticated HTTP ranges. Keep that API on the controller computer.
+
+On a short interruption, check whether the original task attempt completes. Longer outages may cancel the local attempt. Wait for normal lease expiry and check recovery events, attempt count, the last compatible checkpoint and the final artifact hash. A workload without a safe retry budget can fail. See [WAN guarantees and limits](adr/0049-private-wan-transfers.md).
+
 On real devices, repeat across two networks. Verify that one device outside the grant cannot reach GRID, an unapproved source cannot claim the invitation, operator endpoints stay local, and an enrolled worker reconnects after a Tailscale interruption. Loopback protocol tests simulate overlay source addresses. A live two-device trial remains pending.

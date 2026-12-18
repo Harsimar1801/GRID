@@ -36,9 +36,7 @@ func TestRuntimeRecoveryUpgrade(t *testing.T) {
 	if _, e := s.Pool.Exec(ctx, "INSERT INTO tasks(job_id,input_key,input_bytes) VALUES($1,$2,0)", job, a.Package); e != nil {
 		t.Fatal(e)
 	}
-	o := runtimeOffer(t, s, a.Worker, a.ID())
-	reportFixture(t, s, o, a.Profile, a.Image, a.Version, false)
-	r := startRuntime(t, s, o, 60)
+	r := legacyBuildAttempt(t, s, job, a)
 	if _, e := s.Pool.Exec(ctx, `UPDATE tasks SET state='retrying',worker_id=NULL,lease_id=NULL,expires_at=NULL,retry_at=clock_timestamp();
 	UPDATE task_attempts SET outcome='retryable',ended_at=clock_timestamp()`); e != nil {
 		t.Fatal(e)
@@ -57,6 +55,46 @@ func TestRuntimeRecoveryUpgrade(t *testing.T) {
 	if e != nil || len(events) != 1 || events[0].Reason != "retry_not_authorized" {
 		t.Fatal(events, e)
 	}
+}
+
+// Construct the original pre-033 rows, under the historical constraints.
+// Today's registration and placement queries require a migrated database.
+func legacyBuildAttempt(t *testing.T, s Store, job string, a *buildjob.Approval) checkpoint.Report {
+	t.Helper()
+	ctx := t.Context()
+	o := scheduler.Offer{WorkerID: a.Worker, CPU: 1, MemoryMiB: 512, PredefinedOperations: true, ProjectSHA256: a.ID()}
+	if err := s.Pool.QueryRow(ctx, `INSERT INTO workers(id,cluster_id,cpu_slots,memory_mib,predefined_operations,project_sha256,last_poll_at)
+ SELECT $1,id,1,512,true,$2,clock_timestamp() FROM cluster WHERE singleton RETURNING session_id`, o.WorkerID, o.ProjectSHA256).Scan(&o.SessionID); err != nil {
+		t.Fatal(err)
+	}
+	reportFixture(t, s, o, a.Profile, a.Image, a.Version, false)
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	if _, err = tx.Exec(ctx, "UPDATE jobs SET state='running' WHERE id=$1", job); err != nil {
+		t.Fatal(err)
+	}
+	r := checkpoint.Report{Started: true}
+	err = tx.QueryRow(ctx, `WITH leased AS (
+ UPDATE tasks SET state='leased',worker_id=$2,attempts=1,attempt_id=gen_random_uuid(),
+ lease_id=gen_random_uuid(),expires_at=clock_timestamp()+interval '60 seconds'
+ WHERE job_id=$1 AND state='pending' RETURNING *)
+ INSERT INTO task_attempts(id,task_id,ordinal,worker_id,lease_id,expires_at,owner_session)
+ SELECT attempt_id,id,attempts,worker_id,lease_id,expires_at,$3 FROM leased
+ RETURNING task_id,id,lease_id,ordinal`, job, o.WorkerID, o.SessionID).Scan(&r.TaskID, &r.AttemptID, &r.LeaseID, &r.FencingToken)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.Record(ctx, r); err != nil {
+		t.Fatal(err)
+	}
+	r.Started = false
+	return r
 }
 
 func runtimeOffer(t *testing.T, s Store, id, approval string) scheduler.Offer {

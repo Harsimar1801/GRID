@@ -66,7 +66,7 @@ func (s *Server) frame(parent context.Context, stream workerStream, identity tra
 		if payload.Heartbeat == nil {
 			return status.Error(codes.InvalidArgument, "missing heartbeat")
 		}
-		if err := s.Jobs.Heartbeat(ctx, req.WorkerId, req.SessionId); err != nil {
+		if err := s.Jobs.HeartbeatSample(ctx, req.WorkerId, req.SessionId, payload.Heartbeat.RoundTripMicros); err != nil {
 			return failure(err)
 		}
 	case *pb.WorkerStreamRequest_Telemetry:

@@ -161,3 +161,56 @@ func TestProjectPack(t *testing.T) {
 		t.Fatal("existing ZIP was not protected", err)
 	}
 }
+
+func TestArtifactResume(t *testing.T) {
+	for _, mode := range []string{"resume", "changed", "ignored", "wrong offset", "revoked", "corrupted"} {
+		t.Run(mode, func(t *testing.T) {
+			data := []byte("verified artifact")
+			hash := fmt.Sprintf("%x", sha256.Sum256(data))
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get("Authorization") != "Bearer fixture" {
+					t.Error("authorization missing")
+				}
+				w.Header().Set("Accept-Ranges", "bytes")
+				w.Header().Set("ETag", strconv.Quote(hash))
+				w.Header().Set("X-Checksum-SHA256", hash)
+				if calls.Add(1) == 1 {
+					w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+					w.Write(data[:6])
+					return
+				}
+				if r.Header.Get("Range") != "bytes=6-" || r.Header.Get("If-Range") != strconv.Quote(hash) {
+					t.Error("wrong resume request")
+				}
+				w.Header().Set("Content-Range", fmt.Sprintf("bytes 6-%d/%d", len(data)-1, len(data)))
+				switch mode {
+				case "changed":
+					w.Header().Set("ETag", strconv.Quote("different"))
+				case "ignored":
+					w.Write(data)
+					return
+				case "wrong offset":
+					w.Header().Set("Content-Range", "bytes 5-15/17")
+				case "revoked":
+					w.WriteHeader(403)
+					return
+				}
+				w.WriteHeader(206)
+				body := bytes.Clone(data[6:])
+				if mode == "corrupted" {
+					body[0] ^= 1
+				}
+				w.Write(body)
+			}))
+			defer server.Close()
+			client := controller{origin: server.URL, http: server.Client(), token: "fixture"}
+			dest := filepath.Join(t.TempDir(), "download")
+			_, err := client.download(t.Context(), "/file", dest)
+			b, readErr := os.ReadFile(dest)
+			if calls.Load() != 2 || mode == "resume" && (err != nil || !bytes.Equal(b, data)) || mode != "resume" && (err == nil || !os.IsNotExist(readErr)) {
+				t.Fatal(err, readErr, calls.Load())
+			}
+		})
+	}
+}

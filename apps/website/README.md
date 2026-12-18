@@ -1,6 +1,6 @@
 # GRID public site
 
-This Next.js workspace exports nine pages to `apps/site/out`. It has no cluster credentials, runtime API client, telemetry service, dashboard imports, rewrites or server functions. All fonts and illustrations ship locally. The diagram is illustrative. No performance figures are published.
+This Next.js workspace exports nine pages to `apps/website/out`. It has no cluster credentials, runtime API client, telemetry service, dashboard imports, rewrites or server functions. All fonts and illustrations ship locally. The diagram is illustrative. No performance figures are published.
 
 ## Preview locally
 
@@ -24,16 +24,16 @@ Set `GRID_SITE_DOWNLOADS` for the build and browser tests to choose a mode.
 | Mode | Behavior |
 | --- | --- |
 | `pending` | Public downloads await approval. Displays sizes and hashes without active installer links. The default for Vercel and checkouts without staged assets. |
-| `local` | Reads the eight approved filenames from `dist/windows/technical-preview/github/assets/`. Verifies size and SHA-256 against `assets.json` before and after writing to `out/files/`. The local default when that directory exists. |
-| `github` | Uses the release page and asset URLs for the exact tag on GitHub. No installers are copied. Enable only after verifying public access to the approved release and its hashes. |
+| `local` | Reads the eight approved filenames from `dist/windows/technical-preview/0.2.5/github/assets/`. Verifies size and SHA-256 against `assets.json` before and after writing to `out/files/`. The local default when that directory exists. |
+| `github` | Checks the public GitHub release at build time. The build requires every reviewed asset URL, size and SHA-256 digest to match GitHub. No installers are copied. |
 
-The GitHub mode test checks generated URLs offline. It cannot establish remote availability. Never publish the local preview folder accidentally. The legacy private installers have overlapping version numbers. For another release, review the candidate independently, then update `assets.json`, the version in `app/info.ts`, release descriptions and tests together. Avoid globbing the distribution directory.
+Keep `pending` enabled while the v0.2.5 installers await publication. The downloads page links to the existing v0.2.0 GitHub release. The GitHub mode refuses to build if the release or any reviewed asset is missing. Keep the local preview export separate from the public deployment. For another release, review the candidate independently and update `assets.json`, `release.json`, release descriptions and tests together.
 
 ## Vercel handoff
 
 Deployment and GitHub publication are separate decisions. Both require explicit approval. Do not connect the repository to automatic deployments before approval. The site can be served as plain static files, with no hosted database or paid service dependency.
 
-- Create a separate site project using `apps/site` as its root. Allow access to the parent workspace lockfile during build. Use the Other framework preset, Node 24, the repository’s npm workspace install, build command `npm run build` in the site directory and output directory `out`. The site’s `vercel.json` sets static output and response headers. Keep the dashboard and private GRID services outside this project.
+- Create a separate site project using `apps/website` as its root. Allow access to the parent workspace lockfile during build. Use the Other framework preset, Node 24, the repository’s npm workspace install, build command `npm run build` in the site directory and output directory `out`. The site’s `vercel.json` sets static output and response headers. Keep the dashboard and private GRID services outside this project.
 - Use only public build settings. Leave `GRID_SITE_URL` unset for reviews. This disallows crawling. For the approved production build, set it to the public HTTPS origin without a subpath to generate canonical URLs, Open Graph URLs and a nine-page sitemap. Set `GRID_SITE_DOWNLOADS=github` only after publication. Never supply operator tokens, private profiles, API endpoints or signing credentials.
 - Review eligibility for the hosting plan and verify the actual deployed headers, static routes, direct navigation, GitHub access and downloads before announcing availability. Check a sample download against an independently trusted manifest. The local tests do not exercise the hosting provider, Windows signing, real mobile hardware or assistive technology.
 

@@ -3,6 +3,7 @@ package controller
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -33,8 +34,12 @@ func (s *Server) FetchInput(r *pb.FetchInputRequest, stream grpc.ServerStreaming
 		return status.Error(codes.Unavailable, "configure controller object storage")
 	}
 	unavailable := status.Error(codes.Unavailable, "input unavailable")
+	if r.GetOffset() > dataset.MaxBytes {
+		return status.Error(codes.InvalidArgument, "invalid input offset")
+	}
 	start := time.Now()
 	total := 0
+	digest := sha256.New()
 	writer := inputWriter(func(data []byte) (int, error) {
 		written := 0
 		for len(data) > 0 {
@@ -42,10 +47,28 @@ func (s *Server) FetchInput(r *pb.FetchInputRequest, stream grpc.ServerStreaming
 			if total+n > dataset.MaxBytes {
 				return written, status.Error(codes.ResourceExhausted, "input exceeds partition limit")
 			}
+			// Restage and hash the entire authorized object, including the skipped
+			// prefix. Only the suffix crosses the worker link.
+			if r.Offset != nil {
+				digest.Write(data[:n])
+				skip := min(n, max(0, int(r.GetOffset())-total))
+				total += skip
+				written += skip
+				data = data[skip:]
+				n -= skip
+				if n == 0 {
+					continue
+				}
+			}
 			if _, err := s.Jobs.ActiveInput(ctx, r.TaskId, r.LeaseId, r.AttemptId, r.FencingToken); err != nil {
 				return written, failure(err)
 			}
-			if err := sendInputChunk(ctx, s.Draining, stream, data[:n], 15*time.Second); err != nil {
+			msg := &pb.FetchInputResponse{Data: bytes.Clone(data[:n])}
+			if r.Offset != nil {
+				offset := uint64(total)
+				msg.Offset = &offset
+			}
+			if err := sendInputChunk(ctx, s.Draining, stream, msg, 15*time.Second); err != nil {
 				return written, err
 			}
 			total += n
@@ -95,6 +118,22 @@ func (s *Server) FetchInput(r *pb.FetchInputRequest, stream grpc.ServerStreaming
 		}
 		return unavailable
 	}
+	if r.Offset != nil {
+		size := uint64(total)
+		if r.GetOffset() > size {
+			return status.Error(codes.OutOfRange, "input offset exceeds object")
+		}
+		if _, err := s.Jobs.ActiveInput(ctx, r.TaskId, r.LeaseId, r.AttemptId, r.FencingToken); err != nil {
+			return failure(err)
+		}
+		if err := sendInputChunk(ctx, s.Draining, stream, &pb.FetchInputResponse{Offset: &size, FinalSha256: digest.Sum(nil)}, 15*time.Second); err != nil {
+			return err
+		}
+		// A suffix time cannot price a whole partition.
+		if r.GetOffset() != 0 {
+			return nil
+		}
+	}
 	if err := s.Jobs.RecordTransfer(ctx, r.TaskId, r.LeaseId, total, time.Since(start).Seconds()); err != nil {
 		slog.Debug("scheduler transfer sample unavailable", "task_id", r.TaskId)
 	}
@@ -139,11 +178,11 @@ func verifiedInput(ctx context.Context, src partition.RangeSource, id string, pa
 // A server-side context deadline alone cannot interrupt gRPC flow control.
 // Returning from the handler releases a blocked Send. Retain no reference
 // to the caller's reusable copy buffer while the transport is unwinding.
-func sendInputChunk(ctx context.Context, draining <-chan struct{}, stream grpc.ServerStreamingServer[pb.FetchInputResponse], data []byte, timeout time.Duration) error {
+func sendInputChunk(ctx context.Context, draining <-chan struct{}, stream grpc.ServerStreamingServer[pb.FetchInputResponse], msg *pb.FetchInputResponse, timeout time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return status.FromContextError(err).Err()
 	}
-	msg := &pb.FetchInputResponse{Data: bytes.Clone(data)}
+
 	sent := make(chan error, 1)
 	go func() { sent <- stream.Send(msg) }()
 	timer := time.NewTimer(timeout)

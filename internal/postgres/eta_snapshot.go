@@ -157,7 +157,7 @@ func loadETAWorkers(ctx context.Context, tx pgx.Tx, s *eta.Snapshot, poll time.D
  coalesce((p->>'logical_cores')::float8,w.cpu_slots)*(1-coalesce((p->>'cpu_utilization_percent')::float8,0)/100)),
  pressure.overloaded,least(w.memory_mib,coalesce((p->'limits'->>'memory_mib')::int,w.memory_mib),
  coalesce(floor((p->>'ram_available_bytes')::float8/1048576),w.memory_mib))::int, 
- coalesce((p->>'sha256_v1_bytes_per_second')::float8,0)
+ coalesce((p->>'sha256_v1_bytes_per_second')::float8,0),coalesce(w.rpc_rtt_seconds,0)
  FROM workers w JOIN worker_health h ON h.id=w.id JOIN worker_pressure pressure ON pressure.id=w.id
  CROSS JOIN LATERAL (SELECT CASE WHEN NOT h.expired THEN w.hardware_profile END AS p) profile
  WHERE w.cpu_slots IS NOT NULL AND (w.unregistered_at IS NULL OR EXISTS
@@ -168,7 +168,7 @@ func loadETAWorkers(ctx context.Context, tx pgx.Tx, s *eta.Snapshot, poll time.D
 	defer rows.Close()
 	for rows.Next() {
 		w := eta.Worker{Profiles: map[string]eta.Profile{}}
-		if err = rows.Scan(&w.ID, &w.ProjectSHA256, &w.Managed, &w.Batches, &w.Unavailable, &w.Stale, &w.Slots, &w.CPU, &w.Overloaded, &w.RAM, &w.Benchmark); err != nil {
+		if err = rows.Scan(&w.ID, &w.ProjectSHA256, &w.Managed, &w.Batches, &w.Unavailable, &w.Stale, &w.Slots, &w.CPU, &w.Overloaded, &w.RAM, &w.Benchmark, &w.RTT); err != nil {
 			return err
 		}
 		w.Overloaded = w.Overloaded || w.CPU < .1 || w.RAM < 64

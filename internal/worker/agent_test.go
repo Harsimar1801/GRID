@@ -26,6 +26,7 @@ const secondSession = "c2e36fba-967c-47e7-9579-a2254a418c01"
 
 type registry struct {
 	pb.UnimplementedGridServiceServer
+	roundTrips    chan uint32
 	heartbeats    chan time.Time
 	registrations chan *pb.RegisterWorkerRequest
 	departures    chan *pb.UnregisterWorkerRequest
@@ -73,6 +74,13 @@ func (r *registry) WorkerStream(stream grpc.BidiStreamingServer[pb.WorkerStreamR
 			return err
 		}
 		if frame.GetHeartbeat() != nil {
+			if r.roundTrips != nil {
+				time.Sleep(35 * time.Millisecond)
+				select {
+				case r.roundTrips <- frame.GetHeartbeat().RoundTripMicros:
+				default:
+				}
+			}
 			select {
 			case r.heartbeats <- time.Now():
 			default:
@@ -89,6 +97,11 @@ func (r *registry) WorkerStream(stream grpc.BidiStreamingServer[pb.WorkerStreamR
 
 func serve(t *testing.T, dir, address, session string, rejectFirst bool) (string, *registry, func()) {
 	t.Helper()
+	return serveRegistry(t, dir, address, session, rejectFirst, nil)
+}
+
+func serveRegistry(t *testing.T, dir, address, session string, rejectFirst bool, samples chan uint32) (string, *registry, func()) {
+	t.Helper()
 	listener, err := net.Listen("tcp", address)
 	if err != nil {
 		t.Fatal(err)
@@ -97,7 +110,7 @@ func serve(t *testing.T, dir, address, session string, rejectFirst bool) (string
 	if err != nil {
 		t.Fatal(err)
 	}
-	r := &registry{heartbeats: make(chan time.Time, 8), registrations: make(chan *pb.RegisterWorkerRequest, 8), departures: make(chan *pb.UnregisterWorkerRequest, 8), telemetry: make(chan *pb.ReportTelemetryRequest, 8), session: session, rejectFirst: rejectFirst}
+	r := &registry{roundTrips: samples, heartbeats: make(chan time.Time, 8), registrations: make(chan *pb.RegisterWorkerRequest, 8), departures: make(chan *pb.UnregisterWorkerRequest, 8), telemetry: make(chan *pb.ReportTelemetryRequest, 8), session: session, rejectFirst: rejectFirst}
 	pb.RegisterGridServiceServer(server, r)
 	go server.Serve(listener)
 	t.Cleanup(server.Stop)
@@ -256,5 +269,32 @@ func TestPersistentIdentity(t *testing.T) {
 	}
 	if _, err := Identity(dir); err == nil {
 		t.Fatal("corrupt identity accepted")
+	}
+}
+
+func TestAcknowledgementLatency(t *testing.T) {
+	dir := t.TempDir()
+	if err := pki.Init(dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pki.Issue(dir, dir+"/desk", "desk"); err != nil {
+		t.Fatal(err)
+	}
+	addr, r, _ := serveRegistry(t, dir, "127.0.0.1:0", firstSession, false, make(chan uint32, 8))
+	conn, err := transport.DialWorker(config.Config{RPC: addr, TLSDir: dir + "/desk"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	a := Agent{Connection: conn, Offer: scheduler.Offer{WorkerID: "desk", CPU: 1, MemoryMiB: 128}, MaxConcurrentTasks: 1}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { defer close(done); a.Run(ctx) }()
+	defer func() { cancel(); <-done }()
+	if receive(t, r.roundTrips) != 0 {
+		t.Fatal("invented latency")
+	}
+	if micros := receive(t, r.roundTrips); micros < 30000 || micros > 5000000 {
+		t.Fatal(micros)
 	}
 }

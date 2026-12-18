@@ -129,3 +129,44 @@ func TestAdaptiveIgnoresNonExecutorsAndAgedPollers(t *testing.T) {
 		t.Fatal(decision, err)
 	}
 }
+
+func TestLatencySamplesStayWithSession(t *testing.T) {
+	s := database(t)
+	ctx := t.Context()
+	far, near := registered(t, s, "a-far"), registered(t, s, "b-near")
+	q := AdaptiveQueue{s, scheduler.Defaults()}
+	for _, o := range []scheduler.Offer{far, near} {
+		if _, err := q.Acquire(ctx, o, 60); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.HeartbeatSample(ctx, far.WorkerID, far.SessionID, 300000); err != nil {
+		t.Fatal(err)
+	}
+	for _, sample := range []uint32{10000, 50000, 0, 5000001} {
+		if err := s.HeartbeatSample(ctx, near.WorkerID, near.SessionID, sample); err != nil {
+			t.Fatal(err)
+		}
+	}
+	submit(t, s, "datasets/wan")
+	if l, e := q.Acquire(ctx, far, 60); e != nil || l != nil {
+		t.Fatal("unexpected remote assignment", l, e)
+	}
+	l, e := q.Acquire(ctx, near, 60)
+	if e != nil || l == nil {
+		t.Fatal(e)
+	}
+	task, e := s.Task(ctx, l.TaskID)
+	var decision scheduler.Decision
+	if e != nil || json.Unmarshal(task.SchedulingDecision, &decision) != nil || decision.RTT < .01999 || decision.RTT > .02001 {
+		t.Fatal(decision, e)
+	}
+	registered(t, s, far.WorkerID)
+	if err := s.HeartbeatSample(ctx, far.WorkerID, far.SessionID, 50); err != execution.ErrSession {
+		t.Fatal("stale sample", err)
+	}
+	var reset bool
+	if err := s.Pool.QueryRow(ctx, "SELECT rpc_rtt_seconds IS NULL FROM workers WHERE id=$1", far.WorkerID).Scan(&reset); err != nil || !reset {
+		t.Fatal("old route persisted", err)
+	}
+}

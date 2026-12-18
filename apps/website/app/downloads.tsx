@@ -7,7 +7,7 @@ import {
   Monitor,
   Server,
 } from "lucide-react";
-import { asset, mode, repo, tag, version } from "./info";
+import { asset, mode, previousRelease, repo, tag, version } from "./info";
 import { Checksum } from "./copy";
 const products = [
   [
@@ -53,9 +53,12 @@ export function Downloads() {
         <p className="notice">
           {mode === "local"
             ? "These verified files are available in this local preview. GitHub publication is pending."
-            : "Public downloads are pending release approval. File details below describe the staged candidate."}
+            : "Public downloads are pending release approval. The sizes and checksums below are for the v0.2.5 candidate."}
         </p>
       )}
+      <p>
+        <a href={previousRelease}>Find the previous v0.2.0 release on GitHub</a>
+      </p>
       <div className="installers">
         {products.map(([name, Icon, copy]) => {
           const file = asset(name);

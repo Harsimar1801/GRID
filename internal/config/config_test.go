@@ -88,3 +88,12 @@ func TestPowerConfig(t *testing.T) {
 		t.Fatal("accepted drain below hard stop")
 	}
 }
+
+func TestWorkerEndpointScope(t *testing.T) {
+	for addr, want := range map[string]bool{"203.0.113.1:55051": false, "host.example:55051": false, "0.0.0.0:55051": false, "100.76.1.3:55051": true, "192.168.1.2:55051": true, "localhost:55051": true} {
+		_, err := WorkerSettings(map[string]string{"GRID_PARTICIPATE": "true", "GRID_CPU_SLOTS": "1", "GRID_MEMORY_MIB": "256", "GRID_RPC_ADDR": addr})
+		if (err == nil) != want {
+			t.Error(addr, err)
+		}
+	}
+}

@@ -42,7 +42,9 @@ On a losing poll the controller commits poll interest and returns an empty claim
 
 ## Formulas
 
-Let `B` be estimated input bytes, `R` execution throughput, `N` transfer throughput and `p` reliability. With CPU headroom H clamped to 0.1–1, the shared transfer and compute estimates are `B/N` and `0.25 + B/(R H)` seconds. Expected task time `T` is their sum divided by `max(0.25, p)`. A successful S3 size lookup at submit provides the size hint. The total lookup budget is 750 ms. Missing sizes use 16 MiB.
+Let `B` be estimated input bytes, `R` execution throughput, `N` transfer throughput, `p` reliability and `L` the session’s smoothed worker RPC round trip in seconds. With CPU headroom H clamped to 0.1–1, the shared transfer and compute estimates are `B/N + 2L` and `0.25 + B/(R H)` seconds. Expected task time `T` is their sum divided by `max(0.25, p)`. A successful S3 size lookup at submit provides the size hint. The total lookup budget is 750 ms. Missing sizes use 16 MiB.
+
+Workers time acknowledged heartbeat and telemetry frames with a monotonic clock and send the previous sample on the next heartbeat. The first valid sample seeds L. Later observations use `0.75 × L + 0.25 × sample`. Zero means unknown and samples above five seconds are ignored. A new registration clears L. Without a sample the model uses the original bandwidth-only estimate. This application-level timing includes controller processing. The two round trips approximate input request and publication overhead. They do not model every RPC, jitter, or contention.
 
 The last 32 closed attempts per worker supply history. Reliability is `(4 + successes) / (5 + observed outcomes)`. Observed outcomes include success, expiry and reported failures. Cancelled and aborted attempts do not count. Transfer throughput uses completed input-stream bytes divided by stream time. Execution throughput uses successful attempts' bytes divided by elapsed start-to-finish time minus the measured transfer. Rates use a 10 ms denominator floor, omit samples below 64 KiB and are clamped to 0.125–4096 MiB/s for scoring. Execution uses benchmark divided by four when history is missing. Benchmark and transfer defaults are 200 and 32 MiB/s. These are operational priors. The benchmark measures SHA-256 and history includes container startup and reporting. A controller-side stream measurement includes both storage and worker transport overhead.
 
@@ -53,7 +55,7 @@ The last 32 closed attempts per worker supply history. Reliability is `(4 + succ
 | Weighted Resource-Aware | Maximize the weighted mean of the seven normalized features |
 | Estimated Completion Time | Minimize the projected job completion time |
 
-Headroom features are capped to [0,1]. Throughput, benchmark and network normalize as `rate/(rate+reference)`, with references 50, 200 and 32 MiB/s. Reliability is already a fraction. The score for completion time is `1/(1 + projected seconds)` and the Round Robin score is zero.
+Headroom features are capped to [0,1]. Throughput, benchmark and network normalize as `rate/(rate+reference)`, with references 50, 200 and 32 MiB/s. For network scoring the effective rate is `S/(S/N + 2L)` where S is the larger of 64 KiB and estimated transfer bytes. Reliability is already a fraction. The score for completion time is `1/(1 + projected seconds)` and the Round Robin score is zero.
 
 For completion time let `S` be the number of other ready tasks. Calculate `r_i` as worker i's inverse task time using the mean input size of those siblings. Let `F` be the total sibling service rate from idle eligible workers. For candidate i estimate `(S + T_i * r_i)/F` seconds to drain the ready backlog. The added capacity reflects the candidate's time spent on the selected task. Projected job completion is the maximum of this drain estimate, `T_i` and the longest remaining lease for active siblings. Remaining lease time is a conservative proxy. When job estimates tie, the completion policy prefers shorter task time. Remaining ties use oldest assignment and stable worker ID.
 
@@ -61,7 +63,7 @@ For open work and retries, an eligible worker past the fairness threshold wins o
 
 ## Inspection and complexity
 
-The operator task endpoints expose `scheduling_decision` for the most recent adaptive attempt. It contains the strategy, winner, eligible count, fairness override, resource values, estimated input bytes, normalized feature vector, score and projected times. PostgreSQL retains the receipt on each attempt. Receipts contain no credentials or lease secret. Losing polls make no placement record.
+The operator task endpoints expose `scheduling_decision` for the most recent adaptive attempt. It contains the strategy, winner, eligible count, fairness override, resource values, estimated input bytes, optional `round_trip_seconds`, normalized feature vector, score and projected times. PostgreSQL retains the receipt on each attempt. Receipts contain no credentials or lease secret. Losing polls make no placement record.
 
 The scorer uses O(W) time and memory for W workers in ID order, with O(W log W) time for unsorted callers. The database reads recent pollers via the poll index, their active tasks and at most 32 closed attempts each via the history index, along with the selected job's tasks. The placement scan runs inside the claim transaction with no network I/O. S3 size lookups run before submission.
 

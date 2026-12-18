@@ -113,8 +113,8 @@ func (t RuntimeTask) estimate(w RuntimeWorker) (RuntimeDecision, float64, float6
 		compute = service - prep
 		source = "approval_history"
 	}
-	detail := RuntimeDecision{Network: n, Profile: c.Kind, Version: c.Version, Architecture: w.Architecture, Storage: w.StorageBytes, Required: t.storage(c), ImageCached: true, ProjectBytes: c.ProjectBytes, Dependencies: c.DependencyCount, BuildCached: c.BuildCached, Preparation: prep, Retrieval: out / n, ResultBytes: out, Samples: w.Samples, Source: source}
-	return detail, t.Bytes / n, compute
+	detail := RuntimeDecision{Network: n, Profile: c.Kind, Version: c.Version, Architecture: w.Architecture, Storage: w.StorageBytes, Required: t.storage(c), ImageCached: true, ProjectBytes: c.ProjectBytes, Dependencies: c.DependencyCount, BuildCached: c.BuildCached, Preparation: prep, Retrieval: out/n + w.latency(), ResultBytes: out, Samples: w.Samples, Source: source}
+	return detail, t.Bytes/n + w.latency(), compute
 }
 
 // ChooseRuntime preserves the four policies and fairness order. Profiled
@@ -134,13 +134,13 @@ func (p Policy) ChooseRuntime(now time.Time, t RuntimeTask, fleet []RuntimeWorke
 		}
 		eligible++
 		detail, transfer, compute := t.estimate(w)
-		net := rate(w.Network, 32*MiB)
+
 		bench := rate(w.Benchmark, 200*MiB)
 		reliability := unit(w.Reliability)
 		seconds := (detail.Preparation + transfer + compute + detail.Retrieval) / max(.25, reliability)
 		// The throughput feature uses invocations per second for this workload.
-		features := [7]float64{unit(w.FreeCPU / float64(w.CPU)), unit(float64(w.FreeRAM) / float64(w.RAM)), 1 - unit(float64(w.Queued)/float64(w.Slots)), 1 / (1 + detail.Preparation + compute), bench / (bench + 200*MiB), net / (net + 32*MiB), reliability}
-		d := Decision{Worker: w.ID, Strategy: p.Strategy, Runtime: &detail, Features: features, Transfer: transfer, Compute: compute, Seconds: seconds, JobSeconds: seconds, CPUAvailable: w.FreeCPU, RAMAvailable: w.FreeRAM, QueueDepth: w.Queued, InputBytes: t.Bytes, Fairness: !w.WaitingSince.IsZero() && now.Sub(w.WaitingSince) >= p.FairWait}
+		features := [7]float64{unit(w.FreeCPU / float64(w.CPU)), unit(float64(w.FreeRAM) / float64(w.RAM)), 1 - unit(float64(w.Queued)/float64(w.Slots)), 1 / (1 + detail.Preparation + compute), bench / (bench + 200*MiB), w.networkScore(t.Bytes + detail.ResultBytes), reliability}
+		d := Decision{Worker: w.ID, Strategy: p.Strategy, Runtime: &detail, RTT: w.latency(), Features: features, Transfer: transfer, Compute: compute, Seconds: seconds, JobSeconds: seconds, CPUAvailable: w.FreeCPU, RAMAvailable: w.FreeRAM, QueueDepth: w.Queued, InputBytes: t.Bytes, Fairness: !w.WaitingSince.IsZero() && now.Sub(w.WaitingSince) >= p.FairWait}
 		switch p.Strategy {
 		case LeastLoaded:
 			d.Score = (features[0] + features[1] + features[2]) / 3

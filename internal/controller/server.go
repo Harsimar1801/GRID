@@ -75,7 +75,7 @@ type Repository interface {
 	Cluster(context.Context) (execution.Cluster, error)
 	Workers(context.Context) ([]execution.Worker, error)
 	SaveTelemetry(context.Context, string, string, []byte) error
-	Heartbeat(context.Context, string, string) error
+	HeartbeatSample(context.Context, string, string, uint32) error
 	SetDraining(context.Context, string, bool) (bool, error)
 	Register(context.Context, scheduler.Offer) (string, string, error)
 	Unregister(context.Context, string, string) error
@@ -93,6 +93,7 @@ type Server struct {
 	VideoApproval      *videojob.Approval
 	ScientificApproval *sciencejob.Approval
 	JavaApproval       *javajob.Approval
+	uploads            uploads
 	staging            atomic.Int32
 	packageStages      atomic.Int32
 	Changes            Changes
@@ -403,7 +404,7 @@ func (s *Server) RegisterWorker(ctx context.Context, r *pb.RegisterWorkerRequest
 		return nil, failure(err)
 	}
 	slog.Info("worker registered", "worker_id", o.WorkerID, "cluster_id", cluster)
-	return &pb.RegisterWorkerResponse{SessionId: session, ClusterId: cluster, HeartbeatIntervalSeconds: uint32(s.HeartbeatInterval / time.Second)}, nil
+	return &pb.RegisterWorkerResponse{SessionId: session, ClusterId: cluster, HeartbeatIntervalSeconds: uint32(s.HeartbeatInterval / time.Second), ResumableTransfers: true}, nil
 }
 
 func (s *Server) UnregisterWorker(ctx context.Context, r *pb.UnregisterWorkerRequest) (*pb.UnregisterWorkerResponse, error) {

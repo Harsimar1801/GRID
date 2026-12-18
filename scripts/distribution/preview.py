@@ -1,4 +1,5 @@
 """Build the public preview without changing the private desktop version."""
+import argparse
 import json
 import shutil
 import tempfile
@@ -8,20 +9,31 @@ from windows import ROOT, TOOLS, RELEASE, controller, desktop_build, run, sha, v
 
 
 VERSION = "0.2.0"
-STAGED = ROOT / "dist/windows/technical-preview" / VERSION
+
+
+def release_version(parser):
+    parser.add_argument("--version", choices=("0.2.0", "0.2.5"), default=VERSION)
+
+
+def staged(version):
+    return ROOT / "dist/windows/technical-preview" / version
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    release_version(parser)
+    version = parser.parse_args().version
+    destination = staged(version)
     TOOLS.mkdir(exist_ok=True)
-    STAGED.mkdir(parents=True, exist_ok=True)
+    destination.mkdir(parents=True, exist_ok=True)
     run("npm.cmd", "run", "build")
     with tempfile.TemporaryDirectory(dir=TOOLS) as directory:
         tmp = Path(directory)
         override = tmp / "preview.json"
         override.write_text(json.dumps({
-            "version": VERSION, "bundle": {"windows": {"allowDowngrades": False}}
+            "version": version, "bundle": {"windows": {"allowDowngrades": False}}
         }), encoding="utf8")
-        bundle = RELEASE / "bundle/nsis" / f"GRID Worker_{VERSION}_x64-setup.exe"
+        bundle = RELEASE / "bundle/nsis" / f"GRID Worker_{version}_x64-setup.exe"
         # An earlier internal development installer shares this output name.
         saved = tmp / "previous.exe"
         if bundle.exists():
@@ -38,15 +50,15 @@ def main():
         for src, name in [("controller", "controller"), ("grid-cert", "cert")]:
             run("go", "build", "-trimpath", "-ldflags=-s -w", "-o",
                 tmp / f"dist-{name}.exe", "./cmd/" + src)
-        manager = controller(tmp, VERSION, binaries=tmp)
+        manager = controller(tmp, version, binaries=tmp)
         sums = []
         for package in (manager, worker):
-            target = STAGED / package.name
+            target = destination / package.name
             shutil.copyfile(package, target)
             if sha(package) != sha(target):
                 raise RuntimeError("Installer staging mismatch")
             sums.append(f"{sha(target)}  {target.name}\n")
-        (STAGED / "SHA256SUMS.txt").write_text("".join(sums), encoding="ascii")
+        (destination / "SHA256SUMS.txt").write_text("".join(sums), encoding="ascii")
         print("".join(sums))
 
 

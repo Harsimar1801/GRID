@@ -22,6 +22,7 @@ import (
 	"grid.local/grid/internal/runtimeprofile"
 	"grid.local/grid/internal/sandbox"
 	"grid.local/grid/internal/tailnet"
+	"grid.local/grid/internal/transfer"
 	"grid.local/grid/internal/transport"
 )
 
@@ -122,11 +123,8 @@ func desktopReview(parent context.Context, req *desktopRequest, out io.Writer, d
 					return refreshReview
 				}
 				if d.Package != "" {
-					stream, err := client.DownloadReview(ctx, &pb.DownloadReviewRequest{WorkerId: worker, RequestId: r.ID, ApprovalSha256: r.Digest})
-					if err != nil {
-						return refreshReview
-					}
-					err = downloadBundle(filepath.Join(dir, r.Category+".zip"), r, d.Package, stream.Recv, func(n int64) {
+					recv := reviewReceiver(ctx, client, worker, r)
+					err = downloadBundle(filepath.Join(dir, r.Category+".zip"), r, d.Package, recv, func(n int64) {
 						_ = emit.Encode(map[string]any{"msg": "review download", "bytes": n, "total": r.Size})
 					})
 					if err != nil {
@@ -170,6 +168,47 @@ func localPin(p runtimeprofile.Profile) bool {
 	reg, e := runtimeprofile.LoadRegistry(desktopRegistry)
 	existing, ok := reg.Find(p.Kind)
 	return e == nil && (!ok || existing == p)
+}
+
+// Keep the cursor private to this consented download. downloadBundle still
+// checks the approved size, full SHA-256 and manifest before any use.
+func reviewReceiver(ctx context.Context, client pb.GridServiceClient, worker string, r review.Record) func() (*pb.DownloadReviewResponse, error) {
+	var offset uint64
+	var recv func() (*pb.DownloadReviewResponse, error)
+	var failures int
+	var resumed bool
+	return func() (*pb.DownloadReviewResponse, error) {
+		var chunk *pb.DownloadReviewResponse
+		err := transfer.Retry(ctx, func() error {
+			var err error
+			if recv == nil {
+				resumed = offset != 0
+				stream, e := client.DownloadReview(ctx, &pb.DownloadReviewRequest{WorkerId: worker, RequestId: r.ID, ApprovalSha256: r.Digest, Offset: offset})
+				err = e
+				if e == nil {
+					recv = stream.Recv
+				}
+			}
+			if err == nil {
+				chunk, err = recv()
+			}
+			if transfer.Transient(err) {
+				recv = nil
+				failures++
+				if failures > 4 {
+					return review.Invalid
+				}
+			}
+			return err
+		})
+		if err == nil {
+			if chunk == nil || (resumed || chunk.Offset != nil) && chunk.GetOffset() != offset {
+				return nil, review.Invalid
+			}
+			offset += uint64(len(chunk.Data))
+		}
+		return chunk, err
+	}
 }
 
 func downloadBundle(path string, r review.Record, digest string, recv func() (*pb.DownloadReviewResponse, error), progress func(int64)) error {

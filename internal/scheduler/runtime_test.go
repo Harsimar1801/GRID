@@ -153,3 +153,39 @@ func BenchmarkRuntimePlacement(b *testing.B) {
 		})
 	}
 }
+
+func TestWANCostAndCompatibility(t *testing.T) {
+	now := time.Unix(200, 0)
+	job, fleet := runtimeFleet(2)
+	for i := range fleet {
+		fleet[i].Benchmark = 200 * MiB
+		fleet[i].Capability.BuildCached = false
+	}
+	fleet[0].RTT = .22
+	fleet[1].RTT = .01
+	fleet[1].Network = 4 * MiB
+	for _, strategy := range []Strategy{Weighted, CompletionTime} {
+		p := Defaults()
+		p.Strategy = strategy
+		job.Bytes = 1024
+		d, e := p.ChooseRuntime(now, job, fleet)
+		if e != nil || d.Worker != "w01" || d.Runtime.Retrieval < .01 || d.Transfer < .01 {
+			t.Fatal(strategy, d, e)
+		}
+		workers := []Worker{fleet[0].Worker, fleet[1].Worker}
+		pick, e := p.Choose(now, job.Task, workers)
+		if e != nil || pick.Worker != "w01" || pick.Transfer < .02 {
+			t.Fatal(strategy, pick, e)
+		}
+		job.Bytes = 32 * MiB
+		pick, e = p.Choose(now, job.Task, workers)
+		if e != nil || pick.Worker != "w00" {
+			t.Fatal("large input must favor high bandwidth", strategy, pick, e)
+		}
+		workers[0].Compatible = false
+		pick, e = p.Choose(now, job.Task, workers)
+		if e != nil || pick.Worker != "w01" {
+			t.Fatal("bypassed constraints", pick, e)
+		}
+	}
+}

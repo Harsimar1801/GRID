@@ -3,12 +3,14 @@ package worker
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"io"
 	"log/slog"
 	"time"
 
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	pb "grid.local/grid/gen/grid/v1"
@@ -16,6 +18,7 @@ import (
 	"grid.local/grid/internal/project"
 	"grid.local/grid/internal/runtimeprofile"
 	"grid.local/grid/internal/sandbox"
+	"grid.local/grid/internal/transfer"
 	"grid.local/grid/internal/workload"
 	"grid.local/grid/internal/workload/buildjob"
 	"grid.local/grid/internal/workload/dataset"
@@ -93,7 +96,10 @@ func (a *Agent) poll(ctx context.Context, client pb.GridServiceClient, session s
 			}
 			continue
 		}
-		if err := a.runAttempt(ctx, client, task, start, log); err != nil {
+		a.active.Store(true)
+		err = a.runAttempt(ctx, client, task, start, log)
+		a.active.Store(false)
+		if err != nil {
 			if status.Code(err) == codes.FailedPrecondition {
 				continue
 			}
@@ -197,7 +203,10 @@ func (a *Agent) runAttempt(parent context.Context, client pb.GridServiceClient, 
 			if a.powerState() == powerStop {
 				stopWork(errPowerYield)
 			}
-			if _, err := client.Report(watch, started); err != nil {
+			// During staging there is no running container. Allow the channel
+			// to reconnect within the existing RPC deadline. Never wait for
+			// connectivity on behalf of a running workload.
+			if _, err := client.Report(watch, started, grpc.WaitForReady(a.transferring.Load())); err != nil {
 				if watch.Err() == nil {
 					cancel()
 					monitored <- err
@@ -260,11 +269,11 @@ func (a *Agent) runAttempt(parent context.Context, client pb.GridServiceClient, 
 		} else if nativejob.Supports(part.Adapter) {
 			result.Structured, runErr = a.Native.Execute(workCtx)
 		} else if part.Adapter == pythonjob.Name {
-			result.Structured, runErr = a.Python.Execute(workCtx, func(dst io.Writer) error { return fetch(workCtx, client, task, dst) })
+			result.Structured, runErr = a.Python.Execute(workCtx, func(dst io.Writer) error { return a.fetch(workCtx, client, task, dst) })
 		} else if task.BatchPlan != nil {
 			result, runErr = a.executeBatches(workCtx, client, task, part, log)
 		} else {
-			result, runErr = a.Executor.Execute(workCtx, part, func(dst io.Writer) error { return fetch(workCtx, client, task, dst) })
+			result, runErr = a.Executor.Execute(workCtx, part, func(dst io.Writer) error { return a.fetch(workCtx, client, task, dst) })
 		}
 	}
 	if runtimeJob && runErr == nil && part.Adapter != videojob.Name {
@@ -330,18 +339,25 @@ func (a *Agent) runAttempt(parent context.Context, client pb.GridServiceClient, 
 		reply.Outcome = &pb.ReportRequest_Failure{Failure: failure}
 		log.Warn("execution failed", "timed_out", errors.Is(runErr, context.DeadlineExceeded), "retryable", failure.Retryable, "classification", failure.Classification.String(), "code", status.Code(runErr).String())
 	}
-	_, err = client.Report(parent, reply)
+	err = reportResult(parent, client, reply)
 	// A valid batch can still exceed the partition cap when folded into
 	// earlier output. Close this task as invalid without disabling the agent.
 	if runErr == nil && task.BatchPlan != nil && status.Code(err) == codes.InvalidArgument {
 		runErr = workload.ErrInvalid
 		reply.Outcome = &pb.ReportRequest_Failure{Failure: executionFailure(runErr)}
-		_, err = client.Report(parent, reply)
+		err = reportResult(parent, client, reply)
 	}
 	if err == nil {
 		log.Info("execution reported", "success", runErr == nil, "elapsed_ms", time.Since(start).Milliseconds())
 	}
 	return err
+}
+
+// Replay the exact immutable receipt on the original registration only.
+func reportResult(parent context.Context, client pb.GridServiceClient, reply *pb.ReportRequest) error {
+	ctx, cancel := context.WithTimeout(parent, 10*time.Second)
+	defer cancel()
+	return transfer.Retry(ctx, func() error { _, err := client.Report(ctx, reply); return err })
 }
 
 func executionFailure(err error) *pb.Failure {
@@ -357,7 +373,7 @@ func executionFailure(err error) *pb.Failure {
 		f.Retryable = false
 	case errors.Is(err, context.DeadlineExceeded) || status.Code(err) == codes.DeadlineExceeded:
 		f.Classification = pb.FailureClass_FAILURE_CLASS_TIMEOUT
-	case status.Code(err) == codes.Unavailable || errors.Is(err, io.ErrUnexpectedEOF):
+	case status.Code(err) == codes.Unavailable || status.Code(err) == codes.DataLoss || errors.Is(err, io.ErrUnexpectedEOF):
 		f.Classification = pb.FailureClass_FAILURE_CLASS_TRANSFER
 	default:
 		f.Classification = pb.FailureClass_FAILURE_CLASS_RUNTIME
@@ -365,30 +381,68 @@ func executionFailure(err error) *pb.Failure {
 	return f
 }
 
-func fetch(ctx context.Context, client pb.GridServiceClient, task *pb.Assignment, dst io.Writer) error {
-	stream, err := client.FetchInput(ctx, &pb.FetchInputRequest{TaskId: task.TaskId, LeaseId: task.LeaseId, AttemptId: task.AttemptId, FencingToken: task.FencingToken})
-	if err != nil {
-		return err
+func (a *Agent) fetch(ctx context.Context, client pb.GridServiceClient, task *pb.Assignment, dst io.Writer) error {
+	// Only complete writes advance the resume cursor. No staged bytes are
+	// released for execution until EOF and the full receipt agree.
+	a.transferring.Store(true)
+	defer a.transferring.Store(false)
+	hash := sha256.New()
+	var total uint64
+	limit := uint64(dataset.MaxBytes)
+	if task.Adapter == pythonjob.Name {
+		limit = pythonjob.MaxInput
 	}
-	var total int
-	for {
-		chunk, err := stream.Recv()
-		if err == io.EOF {
-			return nil
-		}
+	invalid := status.Error(codes.DataLoss, "invalid input stream receipt")
+	return transfer.Retry(ctx, func() error {
+		call, cancel := context.WithCancel(ctx)
+		defer cancel()
+		offset := total
+		stream, err := client.FetchInput(call, &pb.FetchInputRequest{TaskId: task.TaskId, LeaseId: task.LeaseId, AttemptId: task.AttemptId, FencingToken: task.FencingToken, Offset: &offset})
 		if err != nil {
 			return err
 		}
-		total += len(chunk.Data)
-		if len(chunk.Data) == 0 || total > dataset.MaxBytes || task.Adapter == pythonjob.Name && total > pythonjob.MaxInput {
-			return workload.ErrInvalid
+		positioned, finished := a.resumable || offset != 0, false
+		for {
+			chunk, err := stream.Recv()
+			if err == io.EOF {
+				if positioned && !finished {
+					return invalid
+				}
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			if finished || chunk == nil {
+				return invalid
+			}
+			if chunk.Offset != nil {
+				if chunk.GetOffset() != total {
+					return invalid
+				}
+				positioned = true
+			} else if positioned {
+				return invalid
+			}
+			if len(chunk.FinalSha256) > 0 {
+				if !positioned || len(chunk.Data) != 0 || !bytes.Equal(chunk.FinalSha256, hash.Sum(nil)) {
+					return invalid
+				}
+				finished = true
+				continue
+			}
+			if len(chunk.Data) == 0 || len(chunk.Data) > 64<<10 || total+uint64(len(chunk.Data)) > limit {
+				return workload.ErrInvalid
+			}
+			n, err := dst.Write(chunk.Data)
+			if err != nil {
+				return err
+			}
+			if n != len(chunk.Data) {
+				return io.ErrShortWrite
+			}
+			hash.Write(chunk.Data)
+			total += uint64(n)
 		}
-		n, err := dst.Write(chunk.Data)
-		if err != nil {
-			return err
-		}
-		if n != len(chunk.Data) {
-			return io.ErrShortWrite
-		}
-	}
+	})
 }

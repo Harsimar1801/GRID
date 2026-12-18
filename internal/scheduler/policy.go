@@ -60,6 +60,7 @@ type Worker struct {
 	WaitingSince                   time.Time
 	LastAssigned                   time.Time
 	Throughput, Benchmark, Network float64 // Bytes per second.
+	RTT                            float64 // Seconds per acknowledged RPC, zero when unknown.
 	Reliability                    float64
 	BusySeconds                    float64
 	Overloaded                     bool
@@ -83,6 +84,7 @@ type Decision struct {
 	Fairness     bool             `json:"fairness_override"`
 	Features     [7]float64       `json:"features"`
 	Score        float64          `json:"score"`
+	RTT          float64          `json:"round_trip_seconds,omitempty"`
 	Transfer     float64          `json:"transfer_seconds"`
 	Compute      float64          `json:"compute_seconds"`
 	Seconds      float64          `json:"task_seconds"`
@@ -108,6 +110,21 @@ func rate(value, fallback float64) float64 {
 		return fallback
 	}
 	return max(0.125*MiB, min(4096*MiB, value))
+}
+
+func (w Worker) latency() float64 {
+	if !(w.RTT > 0 && w.RTT <= 5) {
+		return 0
+	}
+	return w.RTT
+}
+
+// One acknowledged input request and one result publication. Weighted
+// scoring compares effective goodput at the task size, with a 64 KiB floor.
+func (w Worker) networkScore(size float64) float64 {
+	n := rate(w.Network, 32*MiB)
+	effective := n / (1 + 2*w.latency()*n/max(64<<10, size))
+	return effective / (effective + 32*MiB)
 }
 
 func (p Policy) Choose(now time.Time, t Task, workers []Worker) (Decision, error) {
@@ -147,15 +164,15 @@ func (p Policy) Choose(now time.Time, t Task, workers []Worker) (Decision, error
 		}
 		benchmark := rate(w.Benchmark, 200*MiB)
 		throughput := rate(w.Throughput, rate(benchmark/4, 50*MiB))
-		network := rate(w.Network, 32*MiB)
-		transfer := bytes / network
+		transfer := w.transfer(bytes)
 		compute := w.compute(bytes)
 		reliability := unit(w.Reliability)
 		seconds := (compute + transfer) / max(.25, reliability)
+
 		features := [7]float64{unit(w.FreeCPU / float64(w.CPU)), unit(float64(w.FreeRAM) / float64(w.RAM)),
 			1 - unit(float64(w.Queued)/float64(w.Slots)), throughput / (throughput + 50*MiB), benchmark / (benchmark + 200*MiB),
-			network / (network + 32*MiB), reliability}
-		d := Decision{Worker: w.ID, Strategy: p.Strategy, Features: features, Transfer: transfer, Compute: compute, Seconds: seconds, CPUAvailable: w.FreeCPU, RAMAvailable: w.FreeRAM, QueueDepth: w.Queued, InputBytes: bytes, Eligible: eligible, Scored: eligible}
+			w.networkScore(bytes), reliability}
+		d := Decision{Worker: w.ID, Strategy: p.Strategy, Features: features, RTT: w.latency(), Transfer: transfer, Compute: compute, Seconds: seconds, CPUAvailable: w.FreeCPU, RAMAvailable: w.FreeRAM, QueueDepth: w.Queued, InputBytes: bytes, Eligible: eligible, Scored: eligible}
 		siblingSeconds, _ := w.service(siblingBytes)
 		d.Fairness = !w.WaitingSince.IsZero() && now.Sub(w.WaitingSince) >= p.FairWait
 		// The selected worker cannot help with siblings until this task finishes.

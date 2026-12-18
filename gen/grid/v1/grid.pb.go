@@ -222,12 +222,14 @@ func (*CommitVideoRequest_Header) isCommitVideoRequest_Part() {}
 func (*CommitVideoRequest_Data) isCommitVideoRequest_Part() {}
 
 type VideoHeader struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	LeaseId       string                 `protobuf:"bytes,2,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
-	AttemptId     string                 `protobuf:"bytes,3,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
-	FencingToken  uint32                 `protobuf:"varint,4,opt,name=fencing_token,json=fencingToken,proto3" json:"fencing_token,omitempty"`
-	Result        []byte                 `protobuf:"bytes,5,opt,name=result,proto3" json:"result,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	TaskId       string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	LeaseId      string                 `protobuf:"bytes,2,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
+	AttemptId    string                 `protobuf:"bytes,3,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	FencingToken uint32                 `protobuf:"varint,4,opt,name=fencing_token,json=fencingToken,proto3" json:"fencing_token,omitempty"`
+	Result       []byte                 `protobuf:"bytes,5,opt,name=result,proto3" json:"result,omitempty"`
+	// Request a server-confirmed upload position before sending data.
+	Resumable     bool `protobuf:"varint,6,opt,name=resumable,proto3" json:"resumable,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -295,6 +297,13 @@ func (x *VideoHeader) GetResult() []byte {
 		return x.Result
 	}
 	return nil
+}
+
+func (x *VideoHeader) GetResumable() bool {
+	if x != nil {
+		return x.Resumable
+	}
+	return false
 }
 
 type CommitVideoResponse struct {
@@ -450,6 +459,7 @@ type DownloadReviewRequest struct {
 	WorkerId       string                 `protobuf:"bytes,1,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
 	RequestId      string                 `protobuf:"bytes,2,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	ApprovalSha256 string                 `protobuf:"bytes,3,opt,name=approval_sha256,json=approvalSha256,proto3" json:"approval_sha256,omitempty"`
+	Offset         uint64                 `protobuf:"varint,4,opt,name=offset,proto3" json:"offset,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -505,9 +515,17 @@ func (x *DownloadReviewRequest) GetApprovalSha256() string {
 	return ""
 }
 
+func (x *DownloadReviewRequest) GetOffset() uint64 {
+	if x != nil {
+		return x.Offset
+	}
+	return 0
+}
+
 type DownloadReviewResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	Offset        *uint64                `protobuf:"varint,2,opt,name=offset,proto3,oneof" json:"offset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -549,12 +567,21 @@ func (x *DownloadReviewResponse) GetData() []byte {
 	return nil
 }
 
+func (x *DownloadReviewResponse) GetOffset() uint64 {
+	if x != nil && x.Offset != nil {
+		return *x.Offset
+	}
+	return 0
+}
+
 type FetchInputRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	TaskId        string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	LeaseId       string                 `protobuf:"bytes,2,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
-	AttemptId     string                 `protobuf:"bytes,3,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
-	FencingToken  uint32                 `protobuf:"varint,4,opt,name=fencing_token,json=fencingToken,proto3" json:"fencing_token,omitempty"`
+	state        protoimpl.MessageState `protogen:"open.v1"`
+	TaskId       string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
+	LeaseId      string                 `protobuf:"bytes,2,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
+	AttemptId    string                 `protobuf:"bytes,3,opt,name=attempt_id,json=attemptId,proto3" json:"attempt_id,omitempty"`
+	FencingToken uint32                 `protobuf:"varint,4,opt,name=fencing_token,json=fencingToken,proto3" json:"fencing_token,omitempty"`
+	// Presence requests positioned chunks and a terminal SHA-256 receipt.
+	Offset        *uint64 `protobuf:"varint,5,opt,name=offset,proto3,oneof" json:"offset,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -617,9 +644,18 @@ func (x *FetchInputRequest) GetFencingToken() uint32 {
 	return 0
 }
 
+func (x *FetchInputRequest) GetOffset() uint64 {
+	if x != nil && x.Offset != nil {
+		return *x.Offset
+	}
+	return 0
+}
+
 type FetchInputResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	Offset        *uint64                `protobuf:"varint,2,opt,name=offset,proto3,oneof" json:"offset,omitempty"`
+	FinalSha256   []byte                 `protobuf:"bytes,3,opt,name=final_sha256,json=finalSha256,proto3" json:"final_sha256,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -657,6 +693,20 @@ func (*FetchInputResponse) Descriptor() ([]byte, []int) {
 func (x *FetchInputResponse) GetData() []byte {
 	if x != nil {
 		return x.Data
+	}
+	return nil
+}
+
+func (x *FetchInputResponse) GetOffset() uint64 {
+	if x != nil && x.Offset != nil {
+		return *x.Offset
+	}
+	return 0
+}
+
+func (x *FetchInputResponse) GetFinalSha256() []byte {
+	if x != nil {
+		return x.FinalSha256
 	}
 	return nil
 }
@@ -1048,8 +1098,10 @@ type RegisterWorkerResponse struct {
 	SessionId                string                 `protobuf:"bytes,1,opt,name=session_id,json=sessionId,proto3" json:"session_id,omitempty"`
 	ClusterId                string                 `protobuf:"bytes,2,opt,name=cluster_id,json=clusterId,proto3" json:"cluster_id,omitempty"`
 	HeartbeatIntervalSeconds uint32                 `protobuf:"varint,3,opt,name=heartbeat_interval_seconds,json=heartbeatIntervalSeconds,proto3" json:"heartbeat_interval_seconds,omitempty"`
-	unknownFields            protoimpl.UnknownFields
-	sizeCache                protoimpl.SizeCache
+	// Supports input receipts and video upload positioning.
+	ResumableTransfers bool `protobuf:"varint,4,opt,name=resumable_transfers,json=resumableTransfers,proto3" json:"resumable_transfers,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *RegisterWorkerResponse) Reset() {
@@ -1101,6 +1153,13 @@ func (x *RegisterWorkerResponse) GetHeartbeatIntervalSeconds() uint32 {
 		return x.HeartbeatIntervalSeconds
 	}
 	return 0
+}
+
+func (x *RegisterWorkerResponse) GetResumableTransfers() bool {
+	if x != nil {
+		return x.ResumableTransfers
+	}
+	return false
 }
 
 type UnregisterWorkerRequest struct {
@@ -1518,9 +1577,11 @@ func (*ReportRuntimeCapabilitiesResponse) Descriptor() ([]byte, []int) {
 }
 
 type Heartbeat struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Previous authenticated acknowledgement time, zero when unknown.
+	RoundTripMicros uint32 `protobuf:"varint,1,opt,name=round_trip_micros,json=roundTripMicros,proto3" json:"round_trip_micros,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *Heartbeat) Reset() {
@@ -1551,6 +1612,13 @@ func (x *Heartbeat) ProtoReflect() protoreflect.Message {
 // Deprecated: Use Heartbeat.ProtoReflect.Descriptor instead.
 func (*Heartbeat) Descriptor() ([]byte, []int) {
 	return file_grid_v1_grid_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *Heartbeat) GetRoundTripMicros() uint32 {
+	if x != nil {
+		return x.RoundTripMicros
+	}
+	return 0
 }
 
 type WorkerStreamRequest struct {
@@ -2991,14 +3059,15 @@ const file_grid_v1_grid_proto_rawDesc = "" +
 	"\x12CommitVideoRequest\x12.\n" +
 	"\x06header\x18\x01 \x01(\v2\x14.grid.v1.VideoHeaderH\x00R\x06header\x12\x14\n" +
 	"\x04data\x18\x02 \x01(\fH\x00R\x04dataB\x06\n" +
-	"\x04part\"\x9d\x01\n" +
+	"\x04part\"\xbb\x01\n" +
 	"\vVideoHeader\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
 	"\blease_id\x18\x02 \x01(\tR\aleaseId\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x03 \x01(\tR\tattemptId\x12#\n" +
 	"\rfencing_token\x18\x04 \x01(\rR\ffencingToken\x12\x16\n" +
-	"\x06result\x18\x05 \x01(\fR\x06result\"\x15\n" +
+	"\x06result\x18\x05 \x01(\fR\x06result\x12\x1c\n" +
+	"\tresumable\x18\x06 \x01(\bR\tresumable\"\x15\n" +
 	"\x13CommitVideoResponse\"\x99\x01\n" +
 	"\x16ReviewWorkloadsRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1a\n" +
@@ -3007,22 +3076,30 @@ const file_grid_v1_grid_proto_rawDesc = "" +
 	"request_id\x18\x03 \x01(\tR\trequestId\x12'\n" +
 	"\x0fapproval_sha256\x18\x04 \x01(\tR\x0eapprovalSha256\"@\n" +
 	"\x17ReviewWorkloadsResponse\x12%\n" +
-	"\x0einventory_json\x18\x01 \x01(\fR\rinventoryJson\"|\n" +
+	"\x0einventory_json\x18\x01 \x01(\fR\rinventoryJson\"\x94\x01\n" +
 	"\x15DownloadReviewRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x02 \x01(\tR\trequestId\x12'\n" +
-	"\x0fapproval_sha256\x18\x03 \x01(\tR\x0eapprovalSha256\",\n" +
+	"\x0fapproval_sha256\x18\x03 \x01(\tR\x0eapprovalSha256\x12\x16\n" +
+	"\x06offset\x18\x04 \x01(\x04R\x06offset\"T\n" +
 	"\x16DownloadReviewResponse\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data\"\x8b\x01\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1b\n" +
+	"\x06offset\x18\x02 \x01(\x04H\x00R\x06offset\x88\x01\x01B\t\n" +
+	"\a_offset\"\xb3\x01\n" +
 	"\x11FetchInputRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
 	"\blease_id\x18\x02 \x01(\tR\aleaseId\x12\x1d\n" +
 	"\n" +
 	"attempt_id\x18\x03 \x01(\tR\tattemptId\x12#\n" +
-	"\rfencing_token\x18\x04 \x01(\rR\ffencingToken\"(\n" +
+	"\rfencing_token\x18\x04 \x01(\rR\ffencingToken\x12\x1b\n" +
+	"\x06offset\x18\x05 \x01(\x04H\x00R\x06offset\x88\x01\x01B\t\n" +
+	"\a_offset\"s\n" +
 	"\x12FetchInputResponse\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\fR\x04data\"\xbb\x01\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\x12\x1b\n" +
+	"\x06offset\x18\x02 \x01(\x04H\x00R\x06offset\x88\x01\x01\x12!\n" +
+	"\ffinal_sha256\x18\x03 \x01(\fR\vfinalSha256B\t\n" +
+	"\a_offset\"\xbb\x01\n" +
 	"\rSubmitRequest\x12\x1d\n" +
 	"\n" +
 	"input_keys\x18\x01 \x03(\tR\tinputKeys\x12\x1a\n" +
@@ -3050,13 +3127,14 @@ const file_grid_v1_grid_proto_rawDesc = "" +
 	"\n" +
 	"memory_mib\x18\x03 \x01(\rR\tmemoryMib\x120\n" +
 	"\x11dataset_execution\x18\x04 \x01(\bH\x00R\x10datasetExecution\x88\x01\x01B\x14\n" +
-	"\x12_dataset_execution\"\x94\x01\n" +
+	"\x12_dataset_execution\"\xc5\x01\n" +
 	"\x16RegisterWorkerResponse\x12\x1d\n" +
 	"\n" +
 	"session_id\x18\x01 \x01(\tR\tsessionId\x12\x1d\n" +
 	"\n" +
 	"cluster_id\x18\x02 \x01(\tR\tclusterId\x12<\n" +
-	"\x1aheartbeat_interval_seconds\x18\x03 \x01(\rR\x18heartbeatIntervalSeconds\"U\n" +
+	"\x1aheartbeat_interval_seconds\x18\x03 \x01(\rR\x18heartbeatIntervalSeconds\x12/\n" +
+	"\x13resumable_transfers\x18\x04 \x01(\bR\x12resumableTransfers\"U\n" +
 	"\x17UnregisterWorkerRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1d\n" +
 	"\n" +
@@ -3090,8 +3168,9 @@ const file_grid_v1_grid_proto_rawDesc = "" +
 	"\x10dependency_count\x18\t \x01(\rR\x0fdependencyCount\x12!\n" +
 	"\fbuild_cached\x18\n" +
 	" \x01(\bR\vbuildCached\"#\n" +
-	"!ReportRuntimeCapabilitiesResponse\"\v\n" +
-	"\tHeartbeat\"\xe6\x01\n" +
+	"!ReportRuntimeCapabilitiesResponse\"7\n" +
+	"\tHeartbeat\x12*\n" +
+	"\x11round_trip_micros\x18\x01 \x01(\rR\x0froundTripMicros\"\xe6\x01\n" +
 	"\x13WorkerStreamRequest\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1d\n" +
 	"\n" +
@@ -3385,6 +3464,9 @@ func file_grid_v1_grid_proto_init() {
 		(*CommitVideoRequest_Header)(nil),
 		(*CommitVideoRequest_Data)(nil),
 	}
+	file_grid_v1_grid_proto_msgTypes[6].OneofWrappers = []any{}
+	file_grid_v1_grid_proto_msgTypes[7].OneofWrappers = []any{}
+	file_grid_v1_grid_proto_msgTypes[8].OneofWrappers = []any{}
 	file_grid_v1_grid_proto_msgTypes[15].OneofWrappers = []any{}
 	file_grid_v1_grid_proto_msgTypes[25].OneofWrappers = []any{
 		(*WorkerStreamRequest_Heartbeat)(nil),

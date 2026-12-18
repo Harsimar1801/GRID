@@ -277,7 +277,14 @@ func (s *Server) DownloadReview(q *pb.DownloadReviewRequest, stream grpc.ServerS
 	if e != nil || r.Status != "approved" {
 		return deniedReview
 	}
-	e = s.reviewPackage(ctx, d, func(f *os.File, _ projectbundle.Manifest, _ int64) error {
+	e = s.reviewPackage(ctx, d, func(f *os.File, _ projectbundle.Manifest, size int64) error {
+		if q.Offset > uint64(size) {
+			return review.Invalid
+		}
+		if _, err := f.Seek(int64(q.Offset), io.SeekStart); err != nil {
+			return err
+		}
+		offset := q.Offset
 		for {
 			b := make([]byte, 128<<10)
 			n, err := f.Read(b)
@@ -291,7 +298,10 @@ func (s *Server) DownloadReview(q *pb.DownloadReviewRequest, stream grpc.ServerS
 				return err
 			}
 			sent := make(chan error, 1)
-			go func() { sent <- stream.Send(&pb.DownloadReviewResponse{Data: b[:n]}) }()
+			position := offset
+			msg := &pb.DownloadReviewResponse{Data: b[:n], Offset: &position}
+			offset += uint64(n)
+			go func() { sent <- stream.Send(msg) }()
 			select {
 			case err = <-sent:
 				if err != nil {

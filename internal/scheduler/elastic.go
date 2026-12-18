@@ -49,8 +49,11 @@ func (w Worker) compute(bytes float64) float64 {
 	throughput := rate(w.Throughput, rate(rate(w.Benchmark, 200*MiB)/4, 50*MiB))
 	return .25 + bytes/throughput/max(.1, min(1, w.FreeCPU))
 }
+func (w Worker) transfer(bytes float64) float64 {
+	return bytes/rate(w.Network, 32*MiB) + 2*w.latency()
+}
 func (w Worker) service(bytes float64) (seconds, transfer float64) {
-	transfer = bytes / rate(w.Network, 32*MiB)
+	transfer = w.transfer(bytes)
 	return (w.compute(bytes) + transfer) / max(.25, unit(w.Reliability)), transfer
 }
 

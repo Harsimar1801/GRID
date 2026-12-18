@@ -101,6 +101,7 @@ func run(ctx context.Context, c config.Config, migrateOnly bool, started func(en
 		srv.ArtifactQuota, srv.ArtifactRetention = c.ArtifactQuota, c.ArtifactRetention
 	}
 	srv.Draining = background.Done()
+	defer srv.CloseUploads()
 	rpc, err := transport.Server(c)
 	if err != nil {
 		return err

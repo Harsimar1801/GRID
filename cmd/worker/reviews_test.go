@@ -2,11 +2,17 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"fmt"
 	"io"
 	"path/filepath"
 	"testing"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	pb "grid.local/grid/gen/grid/v1"
 	"grid.local/grid/internal/projectbundle"
@@ -58,5 +64,57 @@ func TestReviewDownloadVerification(t *testing.T) {
 				t.Fatal(mode, err)
 			}
 		})
+	}
+}
+
+type reviewLink struct {
+	pb.GridServiceClient
+	calls  int
+	reject bool
+}
+type reviewStream struct {
+	grpc.ServerStreamingClient[pb.DownloadReviewResponse]
+	offset uint64
+	sent   bool
+}
+
+func (s *reviewStream) Recv() (*pb.DownloadReviewResponse, error) {
+	if s.sent {
+		if s.offset == 0 {
+			return nil, status.Error(codes.Unavailable, "disconnected")
+		}
+		return nil, io.EOF
+	}
+	s.sent = true
+	return &pb.DownloadReviewResponse{Offset: proto.Uint64(s.offset), Data: []byte("part")}, nil
+}
+func (c *reviewLink) DownloadReview(_ context.Context, q *pb.DownloadReviewRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[pb.DownloadReviewResponse], error) {
+	c.calls++
+	if q.WorkerId != "desk" || q.RequestId != "request" || q.ApprovalSha256 != "digest" || q.Offset != uint64(4*(c.calls-1)) {
+		return nil, review.Invalid
+	}
+	if c.reject && q.Offset > 0 {
+		return nil, status.Error(codes.PermissionDenied, "withdrawn")
+	}
+	return &reviewStream{offset: q.Offset}, nil
+}
+func TestReviewResumeRechecksApproval(t *testing.T) {
+	for _, reject := range []bool{false, true} {
+		client := &reviewLink{reject: reject}
+		recv := reviewReceiver(t.Context(), client, "desk", review.Record{ID: "request", Digest: "digest"})
+		if _, err := recv(); err != nil {
+			t.Fatal(err)
+		}
+		msg, err := recv()
+		if reject {
+			if status.Code(err) != codes.PermissionDenied || msg != nil {
+				t.Fatal("continued revoked project", err)
+			}
+		} else if err != nil || msg.GetOffset() != 4 {
+			t.Fatal("did not resume project", err)
+		}
+		if client.calls != 2 {
+			t.Fatal("unexpected retries", client.calls)
+		}
 	}
 }

@@ -1,4 +1,5 @@
 import assets from "../assets.json";
+import release from "../release.json";
 export const pages = {
   downloads: [
     "Downloads",
@@ -22,7 +23,7 @@ export const pages = {
   ],
   "release-notes": [
     "Release notes",
-    "Changes and local verification results for the GRID v0.2.0 Technical Preview.",
+    "Changes and local verification results for the GRID v0.2.5 Technical Preview.",
   ],
   security: [
     "Security and privacy",
@@ -35,8 +36,9 @@ export const pages = {
 } as const;
 export type Section = keyof typeof pages;
 export const sections = Object.keys(pages) as Section[];
-export const repo = "https://github.com/Harsimar1801/GRID";
-export const version = "v0.2.0";
+export const repo = "https://github.com/" + release.repository;
+export const version = release.tag;
+export const previousRelease = repo + "/releases/tag/" + release.previousTag;
 export const tag = repo + "/releases/tag/" + version;
 export const mode = process.env.GRID_SITE_SOURCE || "pending";
 export const source =

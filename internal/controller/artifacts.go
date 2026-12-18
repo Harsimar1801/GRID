@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -313,10 +312,15 @@ func (s *Server) serveArtifacts(w http.ResponseWriter, r *http.Request, job, tas
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Checksum-SHA256", e.SHA256)
-		w.Header().Set("Content-Length", strconv.FormatInt(e.Size, 10))
-		if _, err = io.CopyN(w, f, e.Size); err != nil {
-			panic(http.ErrAbortHandler)
+		// Verify the complete object on each request before honoring a range.
+		// Single ranges only, to avoid multipart amplification.
+		if len(r.Header.Values("Range")) > 1 || strings.Contains(r.Header.Get("Range"), ",") {
+			w.Header().Set("Content-Range", "bytes */"+strconv.FormatInt(e.Size, 10))
+			w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+			return
 		}
+		w.Header().Set("ETag", strconv.Quote(e.SHA256))
+		http.ServeContent(w, r, e.Name, time.Time{}, f)
 		return
 	}
 	problem(w, 404, "NotFound", "artifact not found")

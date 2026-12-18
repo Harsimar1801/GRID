@@ -156,6 +156,22 @@ func TestVideoWorkerEndToEnd(t *testing.T) {
 		fmt.Sprintf("%x", sha256.Sum256(data)) != r.SHA256 {
 		t.Fatal("incorrect download", err)
 	}
+	req, err := http.NewRequestWithContext(ctx, "GET", "http://"+l.cfg.HTTP+download, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+l.cfg.Token)
+	req.Header.Set("Range", "bytes=1234-")
+	req.Header.Set("If-Range", headers.Get("ETag"))
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	suffix, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	if err != nil || res.StatusCode != 206 || !bytes.Equal(suffix, data[1234:]) || res.Header.Get("X-Checksum-SHA256") != r.SHA256 {
+		t.Fatal("artifact suffix", err, res.StatusCode)
+	}
 	objects, err := storage.Connect(cfg.Objects)
 	if err != nil {
 		t.Fatal(err)

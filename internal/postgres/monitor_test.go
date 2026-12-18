@@ -52,7 +52,12 @@ func TestMonitorExistingJobUpgrade(t *testing.T) {
 	s := beforeMigration(t, "028")
 	db := s.Pool
 	var err error
-	job, proof := runningBuild(t, s)
+	a := recoveryBuild()
+	job, e := s.SubmitBuild(ctx, a, execution.Policy{})
+	if e != nil {
+		t.Fatal(e)
+	}
+	proof := legacyBuildAttempt(t, s, job, a)
 	for range 2 {
 		if err = Migrate(ctx, db); err != nil {
 			t.Fatal(err)

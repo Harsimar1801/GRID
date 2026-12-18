@@ -10,7 +10,8 @@ class PublicVerificationTest(unittest.TestCase):
     def test_valid_release_and_substituted_download(self):
         name = "test.zip"
         data = b"reviewed"
-        tag = f"v{verifier.VERSION}"
+        version = "0.2.5"
+        tag = f"v{version}"
         url = f"https://github.com/{verifier.REPOSITORY}/releases/download/{tag}/{name}"
         release = json.dumps({
             "tag_name": tag,
@@ -20,8 +21,8 @@ class PublicVerificationTest(unittest.TestCase):
         }).encode()
         expected = {name: {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}}
         with patch.object(verifier, "fetch", side_effect=[release, data]) as fetch:
-            verifier.verify_published(expected)
+            verifier.verify_published(expected, version)
             fetch.assert_called_with(url, len(data))
         with patch.object(verifier, "fetch", side_effect=[release, b"switched"]):
             with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
-                verifier.verify_published(expected)
+                verifier.verify_published(expected, version)

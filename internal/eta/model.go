@@ -46,7 +46,7 @@ type Worker struct {
 	Slots                          int
 	Managed, Batches               bool
 	Unavailable, Stale, Overloaded bool
-	CPU, Benchmark                 float64
+	CPU, Benchmark, RTT            float64
 	RAM                            int
 	Network                        Mean
 	Profiles                       map[string]Profile
@@ -138,7 +138,7 @@ func (s Snapshot) service(w Worker, j Job, t Task) cost {
 	if network == 0 {
 		network = 32 * MiB
 	}
-	transfer := t.Bytes / network // restored tasks also fetch the complete partition
+	transfer := t.Bytes/network + w.RTT // restored tasks also fetch the complete partition
 	if t.Transferred {
 		transfer = 0
 	}
@@ -152,7 +152,7 @@ func (s Snapshot) service(w Worker, j Job, t Task) cost {
 	// Only current execution can be slowed by saturation. New work requires
 	// headroom and is paced by the available fraction of one execution slot.
 	slowdown := 1 / max(.1, min(1, w.CPU))
-	seconds := compute*slowdown + transfer
+	seconds := compute*slowdown + transfer + w.RTT // final acknowledgement
 	overrun := t.Elapsed >= seconds
 	if t.Elapsed > 0 {
 		seconds = max(.1*seconds, seconds-t.Elapsed)

@@ -91,6 +91,36 @@ func TestRuntimeRecoveryInterruptedInput(t *testing.T) {
 				t.Fatal("partial transfer", e)
 			}
 			stop()
+			// A new stream under the same live lease can continue from an
+			// arbitrary byte without repeating the prefix. Reuse this offset
+			// later to confirm the superseded attempt cannot resume.
+			cursor := uint64(len(first.Data) - 1)
+			req.Offset = &cursor
+			resumed, err := client.FetchInput(ctx, req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sum := sha256.Sum256(data)
+			pos := int(cursor)
+			for {
+				chunk, err := resumed.Recv()
+				if err != nil || chunk.Offset == nil || chunk.GetOffset() != uint64(pos) {
+					t.Fatal("bad position", err)
+				}
+				if len(chunk.FinalSha256) > 0 {
+					if pos != len(data) || !bytes.Equal(chunk.FinalSha256, sum[:]) {
+						t.Fatal("bad receipt")
+					}
+					if _, e := resumed.Recv(); e != io.EOF {
+						t.Fatal("unexpected trailing bytes", e)
+					}
+					break
+				}
+				if len(chunk.Data) == 0 || !bytes.HasPrefix(data[pos:], chunk.Data) {
+					t.Fatal("wrong suffix")
+				}
+				pos += len(chunk.Data)
+			}
 			r.Outcome = &pb.ReportRequest_Failure{Failure: &pb.Failure{Retryable: true, Classification: pb.FailureClass_FAILURE_CLASS_TRANSFER}}
 			if _, e = client.Report(ctx, r); e != nil {
 				t.Fatal(e)

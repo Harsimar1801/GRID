@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
 import assets from "../assets.json";
-import { sections, pages, tag } from "../app/info";
+import { sections, pages, previousRelease, tag } from "../app/info";
 import type { AxeResults } from "axe-core";
 
 const axePath = createRequire(process.cwd() + "/package.json").resolve(
@@ -130,6 +130,11 @@ test("download links and hashes match the reviewed release", async ({
   await page.goto("/");
   await page.getByText("Download for Windows").click();
   await expect(page).toHaveURL(/downloads\/$/);
+  await expect(
+    page.getByRole("link", {
+      name: "Find the previous v0.2.0 release on GitHub",
+    }),
+  ).toHaveAttribute("href", previousRelease);
   for (const role of ["Controller", "Worker"]) {
     await page
       .getByRole("button", { name: "Copy " + role + " SHA-256" })
@@ -156,8 +161,8 @@ test("download links and hashes match the reviewed release", async ({
     }
     const download = page.waitForEvent("download");
     await page.getByRole("link", { name: "Download Controller" }).click();
-    expect((await download).suggestedFilename()).toMatch(
-      /^GRID-Controller-v0.2.0-.*exe$/,
+    expect((await download).suggestedFilename()).toBe(
+      Object.keys(assets).find((name) => name.startsWith("GRID-Controller-")),
     );
   } else if (process.env.GRID_SITE_DOWNLOADS === "github") {
     const prefix = tag.replace("/tag/", "/download/") + "/";

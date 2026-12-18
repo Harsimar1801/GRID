@@ -23,7 +23,7 @@ func (s Store) Register(ctx context.Context, o scheduler.Offer) (string, string,
  SELECT $1,id,$2,$3,coalesce($4,true) FROM cluster WHERE singleton
  ON CONFLICT(id) DO UPDATE SET session_id=gen_random_uuid(),
  cpu_slots=excluded.cpu_slots,memory_mib=excluded.memory_mib,
- registered_at=clock_timestamp(),last_seen=clock_timestamp(),unregistered_at=NULL,heartbeat_at=NULL,
+ registered_at=clock_timestamp(),last_seen=clock_timestamp(),unregistered_at=NULL,heartbeat_at=NULL,rpc_rtt_seconds=NULL,
  runtime_capabilities=NULL,runtime_observed_at=NULL,
  project_sha256='',last_poll_at=NULL,waiting_since=NULL,hardware_profile=NULL,telemetry_received_at=NULL,dataset_execution=excluded.dataset_execution
  RETURNING session_id,cluster_id`, o.WorkerID, o.CPU, o.MemoryMiB, o.DatasetExecution).Scan(&session, &cluster)
@@ -52,8 +52,16 @@ func (s Store) SaveTelemetry(ctx context.Context, id, session string, profile []
 }
 
 func (s Store) Heartbeat(ctx context.Context, id, session string) error {
-	return s.updateSession(ctx, `UPDATE workers SET heartbeat_at=clock_timestamp(),last_seen=clock_timestamp()
-  WHERE id=$1 AND session_id=$2 AND unregistered_at IS NULL`, id, session)
+	return s.HeartbeatSample(ctx, id, session, 0)
+}
+
+// HeartbeatSample updates one authenticated session. Unmeasured heartbeats
+// retain the last observation. Old clients never supply a sample.
+func (s Store) HeartbeatSample(ctx context.Context, id, session string, micros uint32) error {
+	return s.updateSession(ctx, `UPDATE workers SET heartbeat_at=clock_timestamp(),last_seen=clock_timestamp(),
+ rpc_rtt_seconds=CASE WHEN $3::float8 BETWEEN 1 AND 5000000 THEN
+ coalesce(0.75*rpc_rtt_seconds+0.25*$3/1e6,$3/1e6) ELSE rpc_rtt_seconds END
+ WHERE id=$1 AND session_id=$2 AND unregistered_at IS NULL`, id, session, float64(micros))
 }
 
 func (s Store) updateSession(ctx context.Context, query string, args ...any) error {

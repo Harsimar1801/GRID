@@ -1,4 +1,5 @@
 """Assemble a local, allowlisted GitHub prerelease. No GitHub writes."""
+import argparse
 import hashlib
 import io
 import json
@@ -12,18 +13,22 @@ from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 import zlib
 
 import notices
-from preview import VERSION, STAGED
+from preview import VERSION, release_version, staged
 from windows import ROOT, TOOLS, check_content, sha
 
 DOCS = ROOT / "docs/preview"
 EXAMPLES = ROOT / "examples"
-PREFIX = f"GRID-v{VERSION}-Technical-Preview"
-OUTPUT = STAGED.parent / "github"
 GUIDES = ("QUICK_START", "INSTALLATION", "WORKLOADS", "TROUBLESHOOTING", "ARCHITECTURE",
           "SECURITY_AND_PRIVACY", "UNINSTALL", "RELEASE_NOTES", "THIRD_PARTY_NOTICES")
 PROJECTS = ("python/csv-analysis", "python/text", "python/matrix", "native/c-sum", "native/cpp-dot",
             "java/matrix", "java/prime-count", "build/cmake", "build/maven", "build/gradle",
             "build/go", "build/node")
+
+
+def release_output(version):
+    if version == VERSION:
+        return staged(version).parent / "github"
+    return staged(version) / "github"
 
 
 def digest(data):
@@ -123,19 +128,28 @@ def audit(name, data, *, attribution=False):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    release_version(parser)
+    args = parser.parse_args()
+    version = args.version
+    prefix = f"GRID-v{version}-Technical-Preview"
     with tempfile.TemporaryDirectory(dir=TOOLS) as directory:
         tmp = Path(directory)
         guides = {key + ".md": (DOCS / (key + ".md")).read_bytes() for key in GUIDES}
+        if version == "0.2.5":
+            guides["RELEASE_NOTES.md"] = (DOCS / "v0.2.5/RELEASE_NOTES.md").read_bytes()
+            guides["PRIVATE_OVERLAY.md"] = (DOCS / "v0.2.5/PRIVATE_OVERLAY.md").read_bytes()
+            guides["INSTALLATION.md"] = (DOCS / "v0.2.5/INSTALLATION.md").read_bytes()
         assets = {name: guides[name] for name in ("QUICK_START.md", "RELEASE_NOTES.md")}
-        assets[PREFIX + "-Guide.zip"] = archive(guides)
-        assets[PREFIX + "-Examples.zip"] = examples(tmp)
-        assets[PREFIX + "-Third-Party-Notices.zip"] = archive(notices.collect())
-        sums = (STAGED / "SHA256SUMS.txt").read_text().splitlines()
+        assets[prefix + "-Guide.zip"] = archive(guides)
+        assets[prefix + "-Examples.zip"] = examples(tmp)
+        assets[prefix + "-Third-Party-Notices.zip"] = archive(notices.collect())
+        sums = (staged(version) / "SHA256SUMS.txt").read_text().splitlines()
         for role in ("Controller", "Worker"):
-            package = STAGED / f"GRID {role}_{VERSION}_x64-setup.exe"
+            package = staged(version) / f"GRID {role}_{version}_x64-setup.exe"
             if f"{sha(package)}  {package.name}" not in sums:
                 raise ValueError(f"Staging hash mismatch for {role}")
-            public_name = f"GRID-{role}-v{VERSION}-Technical-Preview-x64-setup.exe"
+            public_name = f"GRID-{role}-v{version}-Technical-Preview-x64-setup.exe"
             assets[public_name] = package.read_bytes()
             folder = tmp / role
             subprocess.run([os.getenv("SEVENZIP", "7z"), "x", package, "-o" + str(folder), "-bso0"], check=True)
@@ -149,12 +163,13 @@ def main():
         assets["SHA256SUMS.txt"] = manifest(assets)
         for name, data in assets.items():
             audit(name, data, attribution=name.endswith("-Third-Party-Notices.zip"))
-        metadata = {"name": f"GRID v{VERSION} Technical Preview", "tag_name": f"v{VERSION}",
+        metadata = {"name": f"GRID v{version} Technical Preview", "tag_name": f"v{version}",
                     "draft": True, "prerelease": True, "make_latest": "false",
                     "generate_release_notes": False, "body": assets["RELEASE_NOTES.md"].decode()}
         encoded = json.dumps(metadata, ensure_ascii=False, indent=2).encode()
         audit("release.json", encoded)
-        dest = OUTPUT / "assets"
+        output = release_output(version)
+        dest = output / "assets"
         dest.mkdir(parents=True, exist_ok=True)
         if {p.name for p in dest.iterdir()} - assets.keys():
             raise ValueError("Unexpected existing assets in release directory")
@@ -162,7 +177,7 @@ def main():
             (dest / name).write_bytes(data)
             if sha(dest / name) != digest(data):
                 raise RuntimeError("Release copy mismatch")
-        (OUTPUT / "release.json").write_bytes(encoded)
+        (output / "release.json").write_bytes(encoded)
         print(f"Verified {len(assets)} public assets and draft metadata")
 
 

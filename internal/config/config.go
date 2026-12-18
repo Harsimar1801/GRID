@@ -124,7 +124,7 @@ func read(role string, get func(string) string) (Config, error) {
 		c.TLSDir = ".grid"
 	}
 	c.RPC = get("GRID_RPC_ADDR")
-	if !validAddress(c.RPC, false) {
+	if !validAddress(c.RPC, false) || role == "worker" && !WorkerEndpoint(c.RPC) {
 		return c, errors.New("invalid GRID_RPC_ADDR")
 	}
 	if role != "worker" {
@@ -504,6 +504,12 @@ func (c Config) AllowsWorkerBind(host string) bool {
 	default:
 		return validAddress(c.RPC, true)
 	}
+}
+
+// WorkerEndpoint excludes public addresses and resolver-controlled targets.
+func WorkerEndpoint(addr string) bool {
+	host, _, _ := net.SplitHostPort(addr)
+	return validAddress(addr, false) && (validAddress(addr, true) || PrivateIPv4(host) || tailnet.IPv4(host))
 }
 
 // PrivateIPv4 accepts literal RFC 1918 addresses only.

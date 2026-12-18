@@ -43,6 +43,13 @@ FunctionEnd
 Section "Controller"
   !insertmacro CheckClosed
   SetShellVarContext current
+  ; v0.2.0 shipped a different set of dashboard manifests. Remove only
+  ; those known package-owned files and the empty build directory.
+  Delete "$INSTDIR\dashboard\_next\static\5_2YFRubHDoSWcAGSTE_e\_buildManifest.js"
+  Delete "$INSTDIR\dashboard\_next\static\5_2YFRubHDoSWcAGSTE_e\_clientMiddlewareManifest.js"
+  Delete "$INSTDIR\dashboard\_next\static\5_2YFRubHDoSWcAGSTE_e\_ssgManifest.js"
+  RMDir "$INSTDIR\dashboard\_next\static\5_2YFRubHDoSWcAGSTE_e"
+  RMDir "$INSTDIR\dashboard\_next\5_2YFRubHDoSWcAGSTE_e"
   SetOutPath "$INSTDIR"
   File /r "${PAYLOAD}\*"
   WriteUninstaller "$INSTDIR\Uninstall.exe"

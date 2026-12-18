@@ -11,6 +11,7 @@ import (
 	"io"
 	"math"
 	"mime"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -153,7 +154,7 @@ func (c *controller) download(ctx context.Context, path, destination string) (do
 	defer res.Body.Close()
 	checksum := res.Header.Get("X-Checksum-SHA256")
 	digest, err := hex.DecodeString(checksum)
-	if err != nil || len(digest) != sha256.Size || res.ContentLength < 0 || res.ContentLength == math.MaxInt64 {
+	if res.StatusCode != http.StatusOK || err != nil || len(digest) != sha256.Size || res.ContentLength < 0 || res.ContentLength == math.MaxInt64 {
 		return info, errors.New("invalid artifact checksum or size metadata")
 	}
 	stage, err := os.CreateTemp(filepath.Dir(destination), ".grid-download-*")
@@ -162,7 +163,7 @@ func (c *controller) download(ctx context.Context, path, destination string) (do
 	}
 	defer os.Remove(stage.Name())
 	hash := sha256.New()
-	size, err := io.Copy(io.MultiWriter(stage, hash), io.LimitReader(res.Body, res.ContentLength+1))
+	size, err := c.copyArtifact(ctx, path, res, io.MultiWriter(stage, hash), checksum)
 	if err = errors.Join(err, stage.Close()); err != nil {
 		return info, err
 	}
@@ -179,4 +180,37 @@ func (c *controller) download(ctx context.Context, path, destination string) (do
 		return info, fmt.Errorf("publish verified download: %w", err)
 	}
 	return downloaded{destination, got, size}, nil
+}
+
+// Reauthorize every suffix request. The caller only publishes after a
+// complete-file checksum match. Never concatenate a full 200 fallback.
+func (c *controller) copyArtifact(ctx context.Context, path string, res *http.Response, dst io.Writer, checksum string) (int64, error) {
+	total := res.ContentLength
+	tag := strconv.Quote(checksum)
+	canResume := res.Header.Get("Accept-Ranges") == "bytes" && res.Header.Get("ETag") == tag
+	var offset int64
+	for attempt := 0; ; attempt++ {
+		n, err := io.Copy(dst, io.LimitReader(res.Body, total-offset+1))
+		res.Body.Close()
+		offset += n
+		var netErr net.Error
+		if offset >= total || !canResume || attempt >= 4 || (err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.As(err, &netErr)) {
+			return offset, err
+		}
+		select {
+		case <-ctx.Done():
+			return offset, ctx.Err()
+		case <-time.After((150 * time.Millisecond) << attempt):
+		}
+		res, err = c.request(ctx, http.MethodGet, path, nil, map[string]string{"Range": fmt.Sprintf("bytes=%d-", offset), "If-Range": tag})
+		if err != nil {
+			return offset, err
+		}
+		expected := fmt.Sprintf("bytes %d-%d/%d", offset, total-1, total)
+		if res.StatusCode != http.StatusPartialContent || res.Header.Get("Content-Range") != expected || res.ContentLength != total-offset ||
+			res.Header.Get("ETag") != tag || res.Header.Get("X-Checksum-SHA256") != checksum {
+			res.Body.Close()
+			return offset, errors.New("artifact changed or invalid resume response")
+		}
+	}
 }

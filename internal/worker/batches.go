@@ -41,7 +41,7 @@ func (a *Agent) executeBatches(ctx context.Context, client pb.GridServiceClient,
 	}
 	defer os.Remove(f.Name())
 	defer f.Close()
-	if err := fetch(ctx, client, task, f); err != nil {
+	if err := a.fetch(ctx, client, task, f); err != nil {
 		return empty, err
 	}
 	if n, err := f.Seek(0, io.SeekCurrent); err != nil || n != size {

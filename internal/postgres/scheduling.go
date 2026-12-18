@@ -53,7 +53,7 @@ func selectWorker(ctx context.Context, tx pgx.Tx, policy scheduler.Policy, job, 
  coalesce((p.profile->'limits'->>'memory_mib')::integer,w.memory_mib),
  w.last_assigned_at,w.waiting_since,
  (SELECT count(*) FROM tasks t WHERE t.worker_id=w.id AND t.state IN ('leased','running')),
- coalesce(h.compute,0),coalesce(h.network,0),h.reliability,w.predefined_operations,
+ coalesce(h.compute,0),coalesce(h.network,0),h.reliability,w.predefined_operations,coalesce(w.rpc_rtt_seconds,0),
  pressure.overloaded,
  coalesce((SELECT greatest(0.05,least(extract(epoch FROM t.expires_at-statement_timestamp()),
  coalesce((a.scheduling_decision->>'task_seconds')::float8,1)-extract(epoch FROM statement_timestamp()-a.leased_at)))
@@ -84,7 +84,7 @@ func selectWorker(ctx context.Context, tx pgx.Tx, policy scheduler.Policy, job, 
 		var slots, cpu, ram int
 		var supportsOperations bool
 		if err := rows.Scan(&w.ID, &w.CPU, &w.RAM, &w.FreeCPU, &w.FreeRAM, &w.Benchmark, &slots, &cpu, &ram, &last, &waiting,
-			&w.Queued, &w.Throughput, &w.Network, &w.Reliability, &supportsOperations, &w.Overloaded, &w.BusySeconds); err != nil {
+			&w.Queued, &w.Throughput, &w.Network, &w.Reliability, &supportsOperations, &w.RTT, &w.Overloaded, &w.BusySeconds); err != nil {
 			return nil, err
 		}
 		w.Compatible = adapter == dataset.Name || (adapter == predefined.Name || adapter == project.Runtime || adapter == pythonjob.Name || nativejob.Supports(adapter) || adapter == javajob.Name || adapter == buildjob.Name || adapter == videojob.Name || adapter == sciencejob.Name) && supportsOperations

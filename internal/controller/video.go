@@ -11,6 +11,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	pb "grid.local/grid/gen/grid/v1"
 	"grid.local/grid/internal/artifact"
@@ -241,19 +242,26 @@ func (s *Server) CommitVideo(stream grpc.ClientStreamingServer[pb.CommitVideoReq
 		return err
 	}
 	unavailable := status.Error(codes.Unavailable, "video storage unavailable")
-	f, err := os.CreateTemp("", "grid-media-out-*")
+	partial, err := s.uploads.take(h)
 	if err != nil {
-		return unavailable
+		return err
 	}
-	defer os.Remove(f.Name())
-	defer f.Close()
-	var n int64
+	keep := false
+	defer func() { s.uploads.release(h.AttemptId, keep) }()
+	f, n := partial.file, partial.size
+	if h.Resumable {
+		if err := stream.SendHeader(metadata.Pairs("grid-upload-offset", fmt.Sprint(n))); err != nil {
+			keep = true
+			return err
+		}
+	}
 	for {
 		part, err := recv()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
+			keep = h.Resumable && (status.Code(err) == codes.Unavailable || status.Code(err) == codes.Canceled || status.Code(err) == codes.DeadlineExceeded)
 			return err
 		}
 		data := part.GetData()
@@ -267,6 +275,7 @@ func (s *Server) CommitVideo(stream grpc.ClientStreamingServer[pb.CommitVideoReq
 			return unavailable
 		}
 		n += int64(len(data))
+		partial.size = n
 	}
 	if n != v.Size || videojob.VerifyFile(f, n, v.SHA256, v.Name) != nil {
 		return invalid

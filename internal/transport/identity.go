@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"grid.local/grid/internal/scheduler"
+	"grid.local/grid/internal/tailnet"
 )
 
 type Identity struct {
@@ -38,7 +39,16 @@ func PrivateWorker(ctx context.Context, worker string) bool {
 		return false
 	}
 	addr, ok := p.Addr.(*net.TCPAddr)
-	return ok && addr != nil && (addr.IP.IsLoopback() || (addr.IP.To4() != nil && addr.IP.IsPrivate()))
+	if !ok || addr == nil {
+		return false
+	}
+	// Overlay traffic must arrive on the selected overlay listener. Never
+	// classify a carrier NAT source as a private worker on a LAN listener.
+	local, _ := p.LocalAddr.(*net.TCPAddr)
+	if local != nil && tailnet.IPv4(local.IP.String()) {
+		return tailnet.IPv4(addr.IP.String())
+	}
+	return addr.IP.IsLoopback() || (addr.IP.To4() != nil && addr.IP.IsPrivate())
 }
 
 func authenticated(ctx context.Context) (context.Context, error) {
@@ -61,5 +71,9 @@ func authenticated(ctx context.Context) (context.Context, error) {
 	if !scheduler.ValidID(id.ID) || !time.Now().Before(id.Expires) {
 		return nil, status.Error(codes.Unauthenticated, "invalid worker certificate")
 	}
-	return context.WithValue(ctx, identityKey{}, id), nil
+	verified := context.WithValue(ctx, identityKey{}, id)
+	if !PrivateWorker(verified, id.ID) {
+		return nil, status.Error(codes.PermissionDenied, "private worker transport required")
+	}
+	return verified, nil
 }
