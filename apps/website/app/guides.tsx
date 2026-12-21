@@ -355,7 +355,7 @@ export function Release() {
       <p>
         {mode === "github"
           ? "Windows x64 preview."
-          : "Prepared for release review. GitHub publication is pending."}{" "}
+          : "This build does not link directly to GitHub assets."}{" "}
         <a href={mode === "github" ? tag : repo + "/releases/"}>
           GitHub Releases
         </a>

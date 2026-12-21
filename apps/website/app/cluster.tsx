@@ -1,246 +1,209 @@
-// An illustrative topology. Coordinates are projected on a two-to-one isometric grid.
-const tile =
-  "M-76 -3 Q-81 0 -76 3 L-6 38 Q0 41 6 38 L76 3 Q81 0 76 -3 L6 -38 Q0 -41 -6 -38 Z";
-function Tier({ y, top, main }: { y: number; top: boolean; main: boolean }) {
-  return (
-    <g transform={`translate(0 ${y})`}>
-      <path
-        d="M-79 0V18Q-79 20-76 22L-6 57Q0 60 6 57L76 22Q79 20 79 18V0"
-        fill="url(#side)"
-        stroke="#63717a"
-        strokeWidth=".72"
-      />
-      <path
-        d="M-77 17 0 55 77 17"
-        fill="none"
-        stroke="#020608"
-        strokeWidth="2"
-      />
-      <path
-        d={tile}
-        fill={main ? "url(#jade)" : "url(#steel)"}
-        stroke={main ? "#66e7bd" : "#9ca7ad"}
-        strokeWidth=".95"
-      />
-      <path
-        d={tile}
-        transform="scale(.94)"
-        fill="none"
-        stroke={main ? "#43d49d" : "#b7c2c8"}
-        opacity=".24"
-      />
-      <g transform="matrix(1 .5 0 1 -69 11)">
-        {[0, 1, 2].map((i) => (
-          <circle
-            key={i}
-            cx={i * 6}
-            cy="0"
-            r="1.55"
-            fill={i === 2 ? "#849599" : "#71ffca"}
-          />
-        ))}
-        <rect x="23" y="-2" width="36" height="4" rx="1.7" fill="#080e10" />
-        <path
-          d="M25 0h21"
-          stroke={main ? "#30f8b0" : "#58656c"}
-          strokeWidth="1.3"
-        />
-      </g>
-      <g transform="matrix(1 -.5 0 1 11 42)">
-        {Array.from({ length: 15 }, (_, i) => (
-          <rect
-            key={i}
-            x={i * 3.8}
-            width="1.7"
-            height="8"
-            rx=".7"
-            fill="#05080a"
-          />
-        ))}
-      </g>
-      {top && (
-        <g transform="matrix(1 .5 -1 .5 0 0)">
-          <rect
-            x="-31"
-            y="-31"
-            width="62"
-            height="62"
-            rx="5"
-            fill={main ? "#0f513f" : "#39444c"}
-            stroke={main ? "#70efc5" : "#73808a"}
-            strokeWidth=".7"
-          />
-          {Array.from({ length: 9 }, (_, i) => (
-            <rect
-              key={i}
-              x={(i % 3) * 16 - 22}
-              y={Math.floor(i / 3) * 16 - 22}
-              width="12.5"
-              height="12.5"
-              rx="1.25"
-              fill={main ? "#91ffda" : "#9daab0"}
-              opacity={main ? 1 : 0.8}
-            />
-          ))}
-        </g>
-      )}
-    </g>
-  );
+"use client";
+import { useState, useSyncExternalStore } from "react";
+import { ChevronLeft, ChevronRight, Pause, Play } from "lucide-react";
+import { Computer, Hardware } from "./machines";
+
+const sequence = [
+  [
+    "Distribution",
+    "The controller assigns one dataset partition to each worker.",
+    [0, 0, 0, 0],
+  ],
+  [
+    "Execution",
+    "Four workers process their partitions at different speeds.",
+    [56, 74, 38, 62],
+  ],
+  [
+    "Checkpoint",
+    "Worker 01 saves a checkpoint after 60% of its partition.",
+    [60, 92, 49, 81],
+  ],
+  [
+    "Disconnect",
+    "Worker 01 disconnects. Its last saved checkpoint is still available.",
+    [-1, 100, 70, 95],
+  ],
+  [
+    "Failover",
+    "Once the old lease expires, Worker 02 resumes the first partition from 60%.",
+    [-1, 60, 89, 100],
+  ],
+  [
+    "Complete",
+    "The controller verifies all four results and combines them in partition order.",
+    [-1, 100, 100, 100],
+  ],
+] as const;
+
+const desktop = {
+  box: "0 0 1160 332",
+  center: [580, 143],
+  workers: [
+    [111, 212],
+    [315, 138],
+    [842, 129],
+    [1047, 212],
+  ],
+  wires: [
+    "M580 176 371 272H280L136 206",
+    "M580 166 439 101 345 144",
+    "M580 166 721 101 811 143",
+    "M580 176 789 272H880L1024 206",
+  ],
+};
+const compact = {
+  box: "0 0 580 548",
+  center: [290, 235],
+  workers: [
+    [121, 418],
+    [118, 137],
+    [452, 126],
+    [456, 418],
+  ],
+  wires: [
+    "M290 270 221 302 153 390",
+    "M290 270V190L153 126",
+    "M290 190 431 124",
+    "M290 270 359 302 427 390",
+  ],
+};
+const small = "(max-width: 680px)";
+function listen(refresh: () => void) {
+  const query = window.matchMedia(small);
+  query.addEventListener("change", refresh);
+  return () => query.removeEventListener("change", refresh);
 }
-function Stack({
-  x,
-  y,
-  main = false,
-}: {
-  x: number;
-  y: number;
-  main?: boolean;
-}) {
-  return (
-    <g transform={`translate(${x} ${y}) scale(${main ? 1.19 : 0.83})`}>
-      <ellipse cy="14" rx="97" ry="40" fill="#020608" filter="url(#blur)" />
-      <path
-        d={tile}
-        transform="scale(1.2)"
-        fill="#111a1c"
-        stroke={main ? "#369773" : "#485058"}
-      />
-      <path
-        d={tile}
-        transform="scale(1.07)"
-        fill="#14362d"
-        stroke="#52ecb8"
-        strokeWidth="3"
-        filter="url(#glow)"
-      />
-      <path d={tile} transform="scale(1.07)" fill="none" stroke="#54d4a6" />
-      {(main ? [0, 1, 2, 3] : [0, 1]).map((i) => (
-        <Tier key={i} y={-23 - i * 23} top={i === (main ? 3 : 1)} main={main} />
-      ))}
-    </g>
-  );
-}
-const routes = [
-  "M312 282 524 176",
-  "M312 282 480 366 520 346 590 381",
-  "M312 282 240 318 201 298.5 78 360",
-];
+const kinds = ["notebook", "monitor", "tower", "notebook"];
+
 export function Cluster() {
+  const mobile = useSyncExternalStore(
+    listen,
+    () => window.matchMedia(small).matches,
+    () => false,
+  );
+  const [index, select] = useState(1);
+  const [paused, pause] = useState(false);
+  const [title, description, progress] = sequence[index];
+  const { box, center, workers, wires } = mobile ? compact : desktop;
+  const [cx, cy] = center;
+  function advance(delta: number) {
+    select((index + delta + sequence.length) % sequence.length);
+  }
   return (
-    <svg
-      className="cluster"
-      role="img"
-      aria-label="Illustration of one GRID controller linked to three workers on a private network"
-      viewBox="0 0 680 500"
-      xmlns="http://www.w3.org/2000/svg"
-    >
-      <defs>
-        <pattern
-          id="lattice"
-          width="64"
-          height="32"
-          patternUnits="userSpaceOnUse"
-        >
-          <path
-            d="M0 0 64 32M64 0 0 32"
-            stroke="#849da2"
-            strokeWidth=".65"
-            opacity=".32"
-          />
-          <circle cx="32" cy="16" r="1.1" fill="#7e9a96" opacity=".62" />
-        </pattern>
-        <radialGradient id="fade">
-          <stop offset=".48" stopColor="white" />
-          <stop offset="1" stopColor="white" stopOpacity="0" />
-        </radialGradient>
-        <mask id="haze">
-          <ellipse cx="344" cy="265" rx="396" ry="266" fill="url(#fade)" />
-        </mask>
-        <linearGradient id="side">
-          <stop stopColor="#192125" />
-          <stop offset=".48" stopColor="#344148" />
-          <stop offset=".51" stopColor="#1a2329" />
-          <stop offset="1" stopColor="#0c1116" />
-        </linearGradient>
-        <linearGradient id="steel" x2=".3" y2="1">
-          <stop stopColor="#53616b" />
-          <stop offset="1" stopColor="#20282f" />
-        </linearGradient>
-        <linearGradient id="jade" x2=".3" y2="1">
-          <stop stopColor="#279571" />
-          <stop offset="1" stopColor="#103e35" />
-        </linearGradient>
-        <filter id="blur" x="-75%" width="250%" y="-100%" height="300%">
-          <feGaussianBlur stdDeviation="13" />
-        </filter>
-        <filter id="glow" x="-75%" width="250%" y="-100%" height="300%">
-          <feGaussianBlur stdDeviation="4" />
-        </filter>
-      </defs>
-      <path fill="url(#lattice)" mask="url(#haze)" d="M0 0h680v500H0z" />
-      <g fill="none" stroke="#71918b" opacity=".65">
-        {[
-          [96, 208],
-          [192, 112],
-          [384, 64],
-          [608, 240],
-          [320, 400],
-          [448, 432],
-          [192, 400],
-          [64, 288],
-        ].map(([x, y]) => (
-          <path key={x + "-" + y} d={`M${x - 4} ${y}h8m-4 -4v8`} />
-        ))}
-      </g>
-      {routes.map((d, i) => (
-        <g key={d} fill="none" strokeLinejoin="round">
-          <path
-            d={d}
-            stroke="#1ddca1"
-            strokeWidth="7"
-            opacity=".42"
-            filter="url(#glow)"
-          />
-          <path d={d} stroke="#47e1ad" strokeWidth="1.65" />
-          <path
-            d={d}
-            stroke="#c3ffef"
-            strokeWidth="3.5"
-            strokeLinecap="round"
-            strokeDasharray="7 340"
-            strokeDashoffset="-137"
-            className="signal"
-            style={{ animationDelay: -i * 1.2 + "s" }}
-          />
-        </g>
-      ))}
-      <Stack x={524} y={176} />
-      <Stack x={312} y={282} main />
-      <Stack x={121} y={339} />
-      <Stack x={552} y={362} />
-      <g fill="none" stroke="#819091" strokeWidth="1">
-        <path d="M524 98V68M121 382v31M552 405v31" />
-        <path stroke="#52dcac" d="M246 154 208 116H160" />
-      </g>
-      <g
-        fontFamily="Consolas,monospace"
-        textAnchor="middle"
-        fontSize="14"
-        fill="#c0ccce"
+    <div className={"simulation" + (paused ? " paused" : "")}>
+      <svg
+        className="cluster"
+        viewBox={box}
+        role="img"
+        aria-label={
+          "Illustrative simulation. GRID controller and four workers. " +
+          progress
+            .map(
+              (p, i) =>
+                "Worker 0" + (i + 1) + (p < 0 ? " offline" : ", " + p + "%"),
+            )
+            .join(". ")
+        }
       >
-        <text x="524" y="56">
-          Worker 01
-        </text>
-        <text x="121" y="434">
-          Worker 02
-        </text>
-        <text x="552" y="457">
-          Worker 03
-        </text>
-        <text x="106" y="121" fill="#65e8b7">
-          Controller
-        </text>
-      </g>
-    </svg>
+        <g
+          stroke="#171717"
+          strokeWidth="1.7"
+          strokeLinejoin="round"
+          strokeLinecap="round"
+        >
+          <Hardware />
+          {wires.map((d, i) => {
+            const offline = progress[i] < 0;
+            return (
+              <g key={i} stroke={offline ? "#989892" : "#2457c5"} fill="none">
+                <path d={d} strokeDasharray={offline ? "5 6" : undefined} />
+                {!offline && progress[i] < 100 && (
+                  <path
+                    className="signal"
+                    pathLength="100"
+                    d={d}
+                    strokeWidth="7"
+                    strokeDasharray="2 98"
+                    strokeDashoffset={-33 - i * 8}
+                    style={{ animationDelay: -i * 1.65 + "s" }}
+                  />
+                )}
+              </g>
+            );
+          })}
+          {workers.map(([x, y], i) => (
+            <g key={i} transform={"translate(" + x + " " + y + ")"}>
+              <Computer
+                kind={kinds[i]}
+                progress={progress[i]}
+                reverse={i === 3}
+              />
+              <g
+                stroke="none"
+                textAnchor="middle"
+                transform={"translate(0 " + (i === 1 ? 106 : 92) + ")"}
+              >
+                <text className="machine-label">
+                  Worker 0{i + 1}
+                  <tspan
+                    x={mobile ? 0 : undefined}
+                    dx={mobile ? 0 : 9}
+                    dy={mobile ? 25 : 0}
+                    className="machine-state"
+                  >
+                    {progress[i] < 0
+                      ? "Offline"
+                      : index === 2 && i === 0
+                        ? "Saved"
+                        : index === 4 && i === 1
+                          ? "Restored"
+                          : progress[i] + "%"}
+                  </tspan>
+                </text>
+              </g>
+            </g>
+          ))}
+          <use x={cx} y={cy} href="#controller" />
+          <text
+            x={cx}
+            y={cy + 125}
+            className="machine-label"
+            stroke="none"
+            textAnchor="middle"
+          >
+            GRID Controller
+          </text>
+        </g>
+      </svg>
+      <div className="simline">
+        <span>Illustrative simulation</span>
+        <button
+          className="motion"
+          aria-label={
+            paused ? "Play network animation" : "Pause network animation"
+          }
+          onClick={() => pause(!paused)}
+        >
+          {paused ? <Play size={14} /> : <Pause size={14} />}
+        </button>
+        <div className="stepper">
+          <button
+            onClick={() => advance(-1)}
+            aria-label="Previous simulation step"
+          >
+            <ChevronLeft size={18} />
+          </button>
+          <strong>{title}</strong>
+          <button onClick={() => advance(1)} aria-label="Next simulation step">
+            <ChevronRight size={18} />
+          </button>
+        </div>
+        <p aria-live="polite">
+          <span className="sr-only">{title}. </span>
+          {description}
+        </p>
+      </div>
+    </div>
   );
 }

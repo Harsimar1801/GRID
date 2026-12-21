@@ -1,6 +1,8 @@
 # GRID public site
 
-This Next.js workspace exports nine pages to `apps/website/out`. It has no cluster credentials, runtime API client, telemetry service, dashboard imports, rewrites or server functions. All fonts and illustrations ship locally. The diagram is illustrative. No performance figures are published.
+This Next.js workspace exports nine pages to `apps/website/out`. It has no cluster credentials, runtime API client, telemetry service, dashboard imports, rewrites or server functions. All fonts and illustrations ship locally. The six-step network simulation is illustrative and supports manual navigation, pause and reduced motion.
+
+The Workload Studio and Benchmarks images are lossless WebP copies of local GRID console test screenshots. Check any replacement captures for sensitive data before including them. The matrix timings come from [Phase 67 local results](../../docs/PROTOTYPE_3_STATE.md#local-results). They describe two individual warm-image observations on one computer with simulated worker profiles. Physical cluster verification remains pending.
 
 ## Preview locally
 
@@ -9,6 +11,7 @@ Use a current Node.js installation with support for JSON import attributes (Node
 ```powershell
 npm ci
 npm run lint:site
+$env:GRID_SITE_DOWNLOADS = 'github'
 npm run build:site
 $env:GRID_TEST_CHROMIUM = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
 npm run test:site

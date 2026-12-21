@@ -17,6 +17,7 @@ const types = {
   ".txt": "text/plain",
   ".woff2": "font/woff2",
   ".svg": "image/svg+xml",
+  ".webp": "image/webp",
   ".xml": "application/xml",
   ".zip": "application/zip",
 };
