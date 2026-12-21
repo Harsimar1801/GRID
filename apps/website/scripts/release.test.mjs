@@ -11,6 +11,7 @@ test("GitHub mode requires the published assets and reviewed digests", async () 
   const prefix = `https://github.com/${release.repository}/releases/download/${release.tag}/`;
   const published = {
     draft: false,
+    prerelease: true,
     tag_name: release.tag,
     assets: Object.entries(assets).map(([name, asset]) => ({
       name,
@@ -21,6 +22,18 @@ test("GitHub mode requires the published assets and reviewed digests", async () 
     })),
   };
   await verifyGitHubRelease(async () => Response.json(published));
+  published.draft = true;
+  await assert.rejects(
+    verifyGitHubRelease(async () => Response.json(published)),
+    /Expected a published GitHub release/,
+  );
+  published.draft = false;
+  published.assets.push({ ...published.assets[0] });
+  await assert.rejects(
+    verifyGitHubRelease(async () => Response.json(published)),
+    /Expected a published GitHub release/,
+  );
+  published.assets.pop();
   published.assets[0].browser_download_url =
     "https://example.com/unreviewed.exe";
   await assert.rejects(

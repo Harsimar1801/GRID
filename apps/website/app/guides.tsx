@@ -1,7 +1,15 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { Cluster } from "./cluster";
-import { sections, pages, repo, tag, mode } from "./info";
+import {
+  sections,
+  pages,
+  repo,
+  tag,
+  mode,
+  previousRelease,
+  version,
+} from "./info";
 
 export function GettingStarted() {
   return (
@@ -122,8 +130,9 @@ export function Architecture() {
       </p>
       <p>
         The Go worker receives an assignment over authenticated gRPC and runs a
-        restricted Linux container. Experimental projects run as complete tasks
-        on a single worker.
+        restricted Linux container. Approved graphs split work into independent
+        tasks. Dependent tasks wait for committed inputs, and a final task
+        combines the outputs in a fixed order.
       </p>
       <h2>Result integrity and recovery</h2>
       <p>
@@ -218,6 +227,39 @@ export function Workloads() {
           </div>
         ))}
       </dl>
+      <h2>Distributed applications</h2>
+      <dl>
+        <div>
+          <dt>Media</dt>
+          <dd>
+            Process image batches and supported MP4 segments. GRID validates the
+            assembled video and can use whole-file processing when a split is
+            unsuitable.
+          </dd>
+        </div>
+        <div>
+          <dt>Native builds and rendering</dt>
+          <dd>
+            Compile approved C/C++ translation units in parallel and link once.
+            Render bounded Blender frame ranges with an approved optional image.
+          </dd>
+        </div>
+        <div>
+          <dt>Scientific computing</dt>
+          <dd>
+            Run matrix blocks, integration sweeps and seeded Monte Carlo shards.
+            Supported simulations can resume from a verified checkpoint.
+          </dd>
+        </div>
+        <div>
+          <dt>Custom project graphs</dt>
+          <dd>
+            Declare tasks and dependencies in an approved Python, Java, C or C++
+            project. Each edge carries one declared integer. Workload Studio
+            shows node progress and the final aggregate.
+          </dd>
+        </div>
+      </dl>
       <h2>Try an example</h2>
       <p>
         Extract the outer{" "}
@@ -309,41 +351,47 @@ export function Documentation() {
 export function Release() {
   return (
     <>
-      <h2>v0.2.0 Technical Preview</h2>
+      <h2>{version} Technical Preview</h2>
       <p>
         {mode === "github"
           ? "Windows x64 preview."
-          : "Prepared for release review. GitHub publication is pending."}{" "}
+          : "This build does not link directly to GitHub assets."}{" "}
         <a href={mode === "github" ? tag : repo + "/releases/"}>
           GitHub Releases
         </a>
       </p>
       <ul>
         <li>
-          Windows controller and worker installers with graphical setup, local
-          credentials, TLS pairing and owner-controlled participation.
+          Windows controller and worker installers with optional private
+          Tailscale pairing. The tailnet administrator approves devices and the
+          worker owner chooses when to share resources.
         </li>
         <li>
-          Predefined dataset processing, adaptive assignment and partition
-          recovery.
+          Dataset processing and approved runtimes use latency-aware scheduling.
+          Supported transfers can resume while the original authorization is
+          valid.
         </li>
         <li>
-          Experimental approved runtime profiles, execution logs, artifacts and
-          12 example project packages.
+          Approved graphs for media, native compilation, Blender frame ranges,
+          fixed scientific operations and custom projects. The example archive
+          includes 16 project packages.
         </li>
       </ul>
       <h2>Local verification</h2>
       <p>
-        One Windows development PC ran both installed applications with Docker
-        Desktop and Chromium. Checks covered enrollment, CSV output, Java
-        compilation and execution, result retrieval, restart and uninstall. This
-        run did not verify every experimental workload.
+        Same-host workers and real containers verified distributed workloads,
+        checksummed outputs, checkpoint restoration and controller restart.
+        Private overlay authorization used local test fixtures. Physical LAN and
+        WAN verification remain pending.
+      </p>
+      <p>
+        <a href={previousRelease}>View the published v0.2.5 release</a>
       </p>
       <h2>Before installing</h2>
       <p>
-        Both installers are unsigned. Some private builds use the same or higher
-        version numbers. Avoid downgrading. Use a fresh account and isolated
-        Docker data. Read the{" "}
+        Both installers are unsigned. Use a fresh test account and isolated
+        Docker data. Back up the controller profile and data before an upgrade.
+        Read the{" "}
         <Link prefetch={false} href="/limitations/">
           known limitations
         </Link>{" "}
@@ -375,6 +423,14 @@ export function Security() {
         Verify the private controller address independently. Each one-time
         invitation pairs one worker. Registration uses TLS. Revoke lost devices
         and replace exposed credentials.
+      </p>
+      <h2>Private overlay access</h2>
+      <p>
+        Install Tailscale separately and have the tailnet administrator approve
+        both devices. Limit access to the worker connection and temporary
+        pairing ports. The controller and worker check the selected overlay
+        address and verify GRID TLS. Use local or LAN mode when Tailscale is
+        unavailable.
       </p>
       <h2>Worker consent</h2>
       <p>
@@ -411,23 +467,25 @@ export function Limitations() {
     <>
       <h2>Verification scope</h2>
       <p>
-        Physical multi-laptop testing remains pending. Clean-machine
-        installation, prerequisite prompts and restoration from exported backups
-        also need verification. The installer tests ran on a single Windows
-        development PC.
+        Physical multi-laptop and Tailscale WAN testing remain pending.
+        Clean-machine installation, prerequisite prompts and restoration from
+        exported backups also need verification. The installer tests ran on a
+        single Windows development PC.
       </p>
       <h2>Isolation and compatibility</h2>
       <p>
         Containers share a kernel. Docker and the local account are trusted. Do
         not run hostile programs or expose GRID to the public internet. Windows
-        x64 installers are unsigned. GPU execution is disabled.
+        x64 installers are unsigned. Use CPU runtimes for the preview. Optional
+        CUDA modes still need device verification.
       </p>
       <h2>Parallelism and performance</h2>
       <p>
         GRID partitions supported datasets. Arbitrary programs are not
-        automatically parallelized. Video jobs run on one worker. Performance
-        improvements are workload-dependent. Transfer, startup and aggregation
-        costs can make single-machine execution faster.
+        automatically parallelized. Supported video modes can distribute
+        eligible MP4 inputs. Performance improvements are workload-dependent.
+        Transfer, startup and aggregation costs can make single-machine
+        execution faster.
       </p>
       <h2>Recovery boundaries</h2>
       <p>

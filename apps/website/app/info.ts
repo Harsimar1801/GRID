@@ -11,7 +11,7 @@ export const pages = {
   ],
   architecture: [
     "Architecture",
-    "Follow a dataset from the controller through the task queue to an isolated worker and back.",
+    "Follow a dataset or an approved task graph through the queue, isolated execution and result verification.",
   ],
   workloads: [
     "Supported workloads",
@@ -23,7 +23,7 @@ export const pages = {
   ],
   "release-notes": [
     "Release notes",
-    "Changes and local verification results for the GRID v0.2.0 Technical Preview.",
+    "Changes and local verification results for the GRID v0.3.0 Technical Preview.",
   ],
   security: [
     "Security and privacy",
@@ -38,6 +38,7 @@ export type Section = keyof typeof pages;
 export const sections = Object.keys(pages) as Section[];
 export const repo = "https://github.com/" + release.repository;
 export const version = release.tag;
+export const previousRelease = repo + "/releases/tag/" + release.previousTag;
 export const tag = repo + "/releases/tag/" + version;
 export const mode = process.env.GRID_SITE_SOURCE || "pending";
 export const source =
@@ -58,7 +59,7 @@ export function meta(slug?: Section) {
     ? pages[slug]
     : [
         "GRID — Distributed computing on your own PCs",
-        "Pool CPU resources on a private network. Install GRID for Windows, connect consenting workers and process datasets with automatic task recovery.",
+        "Pool CPU resources on a private network. Install GRID for Windows, connect consenting workers and run datasets and approved distributed task graphs.",
       ];
   const url = origin
     ? new URL(slug ? "/" + slug + "/" : "/", origin).href

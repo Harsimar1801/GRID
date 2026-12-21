@@ -1,13 +1,18 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 import { verifiedFiles, verifyGitHubRelease } from "./release.mjs";
+import release from "../release.json" with { type: "json" };
 
-const dir = "../../dist/windows/technical-preview/github/assets";
+const dir =
+  "../../dist/windows/technical-preview/" +
+  release.tag.slice(1) +
+  "/github/assets";
 const mode =
-  process.env.GRID_SITE_DOWNLOADS ||
-  (!process.env.VERCEL && existsSync(dir) ? "local" : "pending");
+  process.env.GRID_SITE_DOWNLOADS || (process.env.VERCEL === "1" ? "github" : "pending");
+if (mode === "local" && process.env.VERCEL)
+  throw Error("Local release files cannot be exported on Vercel");
 if (!["local", "pending", "github"].includes(mode))
   throw Error("Unknown download mode");
 const files = mode === "local" ? verifiedFiles(dir) : [];

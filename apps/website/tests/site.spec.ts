@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { existsSync } from "node:fs";
 import assets from "../assets.json";
-import { sections, pages, tag } from "../app/info";
+import { sections, pages, previousRelease, tag } from "../app/info";
 import type { AxeResults } from "axe-core";
 
 const axePath = createRequire(process.cwd() + "/package.json").resolve(
@@ -128,8 +128,13 @@ test("download links and hashes match the reviewed release", async ({
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
-  await page.getByText("Download for Windows").click();
+  await page.getByRole("link", { name: "Download GRID", exact: true }).click();
   await expect(page).toHaveURL(/downloads\/$/);
+  await expect(
+    page.getByRole("link", {
+      name: "Find the published v0.2.5 release on GitHub",
+    }),
+  ).toHaveAttribute("href", previousRelease);
   for (const role of ["Controller", "Worker"]) {
     await page
       .getByRole("button", { name: "Copy " + role + " SHA-256" })
@@ -156,8 +161,8 @@ test("download links and hashes match the reviewed release", async ({
     }
     const download = page.waitForEvent("download");
     await page.getByRole("link", { name: "Download Controller" }).click();
-    expect((await download).suggestedFilename()).toMatch(
-      /^GRID-Controller-v0.2.0-.*exe$/,
+    expect((await download).suggestedFilename()).toBe(
+      Object.keys(assets).find((name) => name.startsWith("GRID-Controller-")),
     );
   } else if (process.env.GRID_SITE_DOWNLOADS === "github") {
     const prefix = tag.replace("/tag/", "/download/") + "/";
@@ -168,6 +173,9 @@ test("download links and hashes match the reviewed release", async ({
   } else {
     expect(links).toHaveLength(0);
     await expect(page.getByText(/Public downloads are pending/)).toBeVisible();
+    expect(
+      (await request.get("/files/" + Object.keys(assets)[0])).status(),
+    ).toBe(404);
   }
 });
 
@@ -183,4 +191,59 @@ test("static deployment headers and private route isolation", async ({
   for (const path of ["/api/", "/api/v1/workers", "/healthz", "/dashboard/"]) {
     expect((await request.get(path)).status()).toBe(404);
   }
+});
+
+test("simulation steps, pause, checkpoint and reassignment are local", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await expect(
+    page.getByText("Illustrative simulation", { exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Pause network animation" }).click();
+  await expect(page.locator(".signal").first()).toHaveCSS(
+    "animation-play-state",
+    "paused",
+  );
+  const next = page.getByRole("button", { name: "Next simulation step" });
+  const narrative = page.locator(".simline p");
+  await next.click();
+  await expect(narrative).toContainText("saves a checkpoint");
+  await next.click();
+  await expect(page.locator(".cluster")).toHaveAccessibleName(
+    /Worker 01 offline/,
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+  await next.click();
+  await expect(narrative).toContainText("Worker 02 resumes");
+  await next.click();
+  await expect(narrative).toContainText("verifies all four");
+  await next.click();
+  await expect(narrative).toContainText("assigns one dataset partition");
+  await page.getByRole("button", { name: "Previous simulation step" }).click();
+  await expect(narrative).toContainText("verifies all four");
+});
+
+test("dashboard captures load and the product menu is keyboard navigable", async ({
+  page,
+}) => {
+  await page.goto("/");
+  for (const label of ["Workload Studio", "Benchmarks"]) {
+    await page.getByRole("button", { name: label, exact: true }).click();
+    const image = page.locator(".capture img");
+    await expect(image).toHaveAttribute("alt", new RegExp("^" + label));
+    await expect
+      .poll(() => image.evaluate((el) => (el as HTMLImageElement).naturalWidth))
+      .toBe(1440);
+  }
+  const menu = page.getByRole("button", { name: "Product" });
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "How GRID works" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeFocused();
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
 });

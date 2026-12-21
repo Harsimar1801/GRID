@@ -1,6 +1,6 @@
 {
   "framework": null,
-  "buildCommand": "GRID_SITE_DOWNLOADS=github npm run build",
+  "buildCommand": "npm run build",
   "outputDirectory": "out",
   "trailingSlash": true,
   "headers": [

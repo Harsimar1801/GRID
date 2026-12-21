@@ -1,0 +1,34 @@
+{
+  "GRID-Controller-v0.2.5-Technical-Preview-x64-setup.exe": {
+    "bytes": 12078183,
+    "sha256": "ba6e25c1a13dde513e113da10c701ce76c8fbf1505e1a8a689e0057f6543fe79"
+  },
+  "GRID-Worker-v0.2.5-Technical-Preview-x64-setup.exe": {
+    "bytes": 16209777,
+    "sha256": "d38c2e3fd9970dc50d8e93075052f32e7c884cf78b708ecfd08d9cad4bf24dba"
+  },
+  "GRID-v0.2.5-Technical-Preview-Examples.zip": {
+    "bytes": 138715,
+    "sha256": "553cb95349c247c826b3f650251b401b5ce911d66cae3e22a21df01dcc48ac4a"
+  },
+  "GRID-v0.2.5-Technical-Preview-Guide.zip": {
+    "bytes": 15991,
+    "sha256": "49042d0214d0792fe9726003552b3300865018626be2bf3c257e3d34078d688f"
+  },
+  "GRID-v0.2.5-Technical-Preview-Third-Party-Notices.zip": {
+    "bytes": 1095754,
+    "sha256": "6f6f29206733ecffb8a9c0defac6cbad8065a208f942058893db7ae5419bcbd1"
+  },
+  "QUICK_START.md": {
+    "bytes": 2414,
+    "sha256": "c3034c3249d228b2c7df75210ff02fb0947937984ddb7e3434d54722bc9a23cd"
+  },
+  "RELEASE_NOTES.md": {
+    "bytes": 2307,
+    "sha256": "7fb98df63d75cb9d42dde13688e80eb7ee76275fd77fa16e08fca067eb99b876"
+  },
+  "SHA256SUMS.txt": {
+    "bytes": 737,
+    "sha256": "f5486de20bc513371e8e508fee4e3b2aa8f9c83a444afa27064ee8503954c2ff"
+  }
+}
