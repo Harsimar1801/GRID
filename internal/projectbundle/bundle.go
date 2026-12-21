@@ -51,6 +51,7 @@ type Manifest struct {
 	Sources      []string            `json:"sources,omitempty"`
 	Inputs       []string            `json:"inputs"`
 	Dependencies []Dependency        `json:"dependencies"`
+	Parallel     *Parallel           `json:"parallel,omitempty"`
 }
 
 func ValidDigest(s string) bool { return hashPattern.MatchString(s) }
@@ -122,6 +123,9 @@ func validateManifest(raw []byte, files map[string]bool) (Manifest, error) {
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
 	if d.Decode(&m) != nil || d.Decode(new(any)) != io.EOF || m.Version != 1 || m.Inputs == nil || m.Dependencies == nil || len(m.Dependencies) > 64 {
+		return Manifest{}, ErrInvalid
+	}
+	if m.Parallel != nil && (!m.Parallel.Valid() || m.Runtime != runtimeprofile.Python && m.Runtime != runtimeprofile.Java && m.Runtime != runtimeprofile.GCC && m.Runtime != runtimeprofile.Clang) {
 		return Manifest{}, ErrInvalid
 	}
 	for name, file := range files {

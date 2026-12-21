@@ -44,10 +44,13 @@ func (a *Agent) addLocality(ctx context.Context, s *runtimeprofile.Snapshot) {
 	case a.Build != nil && a.Build.Approval.Allows(owner):
 		p := a.Build.Approval
 		kind, id, image, version, path, digest, cache = p.Profile, p.ID(), p.Image, p.Version, a.Build.Bundle, p.Package, a.Build.Cache
+	case a.Render != nil && a.Render.Approval.Allows(owner) && a.Render.LocallyEligible():
+		p := a.Render.Approval
+		kind, id, image, version = runtimeprofile.Blender, p.ID(), p.Image, p.Version
 	case a.Video != nil && a.Video.Approval.Allows(owner):
 		p := a.Video.Approval
 		kind, id, image, version = runtimeprofile.FFmpeg, p.ID(), p.Image, p.Version
-	case a.Scientific != nil && a.Scientific.Approval.Allows(owner):
+	case a.Scientific != nil && a.Scientific.Approval.Allows(owner) && a.Scientific.LocallyEligible():
 		p := a.Scientific.Approval
 		kind, id, image, version = runtimeprofile.Scientific, p.ID(), p.Image, p.Version
 	default:

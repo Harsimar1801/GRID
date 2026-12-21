@@ -60,7 +60,10 @@ def checker():
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(pixels)) + chunk(b"IEND", b"")
 
 
-def examples(tmp):
+PARALLEL_PROJECTS = ("parallel/python", "parallel/java", "parallel/c", "parallel/cpp")
+
+
+def examples(tmp, version=VERSION):
     packer = tmp / "grid-project.exe"
     subprocess.run(["go", "build", "-trimpath", "-o", packer, "./cmd/grid-project"], check=True)
     files = {"README.md": (DOCS / "WORKLOADS.md").read_bytes(),
@@ -72,7 +75,14 @@ def examples(tmp):
     for name in ("sample.mp4", "resize.json"):
         files["media/" + name] = (EXAMPLES / "video" / name).read_bytes()
     files["science/operations.json"] = (EXAMPLES / "scientific/operations.json").read_bytes()
-    for project in PROJECTS:
+    projects = PROJECTS
+    if version == "0.3.0":
+        projects += PARALLEL_PROJECTS
+        files["README.md"] = (DOCS / "v0.3.0/WORKLOADS.md").read_bytes()
+        files["data/tree.csv"] = b"value\n1\n2\n3\n4\n5\n6\n7\n8\n"
+        files["expected/tree-sum.txt"] = b"36\n"
+        files["expected/parallel-sum.txt"] = b"50\n"
+    for project in projects:
         source = EXAMPLES / project
         target = tmp / (project.replace("/", "-") + ".zip")
         expected = subprocess.check_output([packer, "pack", source, target], text=True).strip()
@@ -140,9 +150,16 @@ def main():
             guides["RELEASE_NOTES.md"] = (DOCS / "v0.2.5/RELEASE_NOTES.md").read_bytes()
             guides["PRIVATE_OVERLAY.md"] = (DOCS / "v0.2.5/PRIVATE_OVERLAY.md").read_bytes()
             guides["INSTALLATION.md"] = (DOCS / "v0.2.5/INSTALLATION.md").read_bytes()
+        if version == "0.3.0":
+            for key in ("INSTALLATION", "WORKLOADS", "RELEASE_NOTES"):
+                guides[key + ".md"] = (DOCS / "v0.3.0" / (key + ".md")).read_bytes()
+            guides["PRIVATE_OVERLAY.md"] = (DOCS / "v0.2.5/PRIVATE_OVERLAY.md").read_bytes()
+            for name in ("PARALLEL_WORKLOADS", "DISTRIBUTED_BUILD_RENDER", "PROTOTYPE_3_ARCHITECTURE",
+                         "PROTOTYPE_3_SECURITY_AUDIT", "VIDEO_WORKLOADS", "SCIENTIFIC_WORKLOADS", "NATIVE_WORKLOADS", "PYTHON_WORKLOADS", "JAVA_WORKLOADS"):
+                guides[name + ".md"] = (ROOT / "docs" / (name + ".md")).read_bytes()
         assets = {name: guides[name] for name in ("QUICK_START.md", "RELEASE_NOTES.md")}
         assets[prefix + "-Guide.zip"] = archive(guides)
-        assets[prefix + "-Examples.zip"] = examples(tmp)
+        assets[prefix + "-Examples.zip"] = examples(tmp, version)
         assets[prefix + "-Third-Party-Notices.zip"] = archive(notices.collect())
         sums = (staged(version) / "SHA256SUMS.txt").read_text().splitlines()
         for role in ("Controller", "Worker"):

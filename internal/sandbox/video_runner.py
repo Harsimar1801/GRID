@@ -37,7 +37,7 @@ def progress(value):
 
 def probe(path, original=False):
     args = ["ffprobe", *common, *(mov if original else []), "-count_frames",
-            "-show_entries", "format=duration,format_name:stream=codec_type,codec_name,width,height,avg_frame_rate,nb_read_frames,channels,nb_frames:stream_disposition=attached_pic",
+            "-show_entries", "format=duration,format_name:stream=codec_type,codec_name,width,height,avg_frame_rate,nb_read_frames,channels,nb_frames,start_time,duration,time_base,pix_fmt:stream_disposition=attached_pic",
             "-of", "json", str(path)]
     info = json.loads(subprocess.check_output(args, stderr=subprocess.DEVNULL))
     streams = info["streams"]
@@ -150,10 +150,3 @@ def process():
                       width=width, height=height, frames=frames, has_audio=has_audio)
         print(json.dumps(report, separators=(",", ":")), flush=True)
         shutil.copyfileobj(content, sys.stdout.buffer, 65536)
-
-
-try:
-    process()
-except (ValueError, KeyError, OSError, OverflowError, subprocess.SubprocessError, ZeroDivisionError):
-    print("INVALID", flush=True)
-    sys.exit(1)

@@ -12,7 +12,7 @@ VERSION = "0.2.0"
 
 
 def release_version(parser):
-    parser.add_argument("--version", choices=("0.2.0", "0.2.5"), default=VERSION)
+    parser.add_argument("--version", choices=("0.2.0", "0.2.5", "0.3.0"), default=VERSION)
 
 
 def staged(version):

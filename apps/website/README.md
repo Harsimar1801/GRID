@@ -24,10 +24,10 @@ Set `GRID_SITE_DOWNLOADS` for the build and browser tests to choose a mode.
 | Mode | Behavior |
 | --- | --- |
 | `pending` | Public downloads await approval. Displays sizes and hashes without active installer links. The default for Vercel and checkouts without staged assets. |
-| `local` | Reads the eight approved filenames from `dist/windows/technical-preview/0.2.5/github/assets/`. Verifies size and SHA-256 against `assets.json` before and after writing to `out/files/`. The local default when that directory exists. |
+| `local` | Reads the eight approved filenames from `dist/windows/technical-preview/0.3.0/github/assets/`. Verifies size and SHA-256 against `assets.json` before and after writing to `out/files/`. Set explicitly for an isolated preview. |
 | `github` | Checks the public GitHub release at build time. The build requires every reviewed asset URL, size and SHA-256 digest to match GitHub. No installers are copied. |
 
-Keep `pending` enabled while the v0.2.5 installers await publication. The downloads page links to the existing v0.2.0 GitHub release. The GitHub mode refuses to build if the release or any reviewed asset is missing. Keep the local preview export separate from the public deployment. For another release, review the candidate independently and update `assets.json`, `release.json`, release descriptions and tests together.
+Keep `pending` enabled while the v0.3.0 installers await publication. The downloads page links to the existing v0.2.5 GitHub release. The GitHub mode refuses to build if the release or any reviewed asset is missing. Keep the local preview export separate from the public deployment. For another release, review the candidate independently and update `assets.json`, `release.json`, release descriptions and tests together.
 
 ## Vercel handoff
 

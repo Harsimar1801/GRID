@@ -18,6 +18,9 @@ type RuntimeTask struct {
 	Placement                runtimeprofile.Placement
 	Preferred                string
 	PlannedAt                time.Time
+	Graph                    bool
+	Dependencies             int
+	Device                   string
 }
 
 type RuntimeWorker struct {
@@ -31,6 +34,8 @@ type RuntimeWorker struct {
 }
 
 type RuntimeDecision struct {
+	Device       string              `json:"device,omitempty"`
+	Edges        int                 `json:"input_edges,omitempty"`
 	Profile      runtimeprofile.Kind `json:"profile"`
 	Version      string              `json:"version"`
 	Architecture string              `json:"architecture"`
@@ -114,17 +119,24 @@ func (t RuntimeTask) estimate(w RuntimeWorker) (RuntimeDecision, float64, float6
 		source = "approval_history"
 	}
 	detail := RuntimeDecision{Network: n, Profile: c.Kind, Version: c.Version, Architecture: w.Architecture, Storage: w.StorageBytes, Required: t.storage(c), ImageCached: true, ProjectBytes: c.ProjectBytes, Dependencies: c.DependencyCount, BuildCached: c.BuildCached, Preparation: prep, Retrieval: out/n + w.latency(), ResultBytes: out, Samples: w.Samples, Source: source}
-	return detail, t.Bytes/n + w.latency(), compute
+	detail.Device, detail.Edges = t.Device, t.Dependencies
+	return detail, t.Bytes/n + float64(max(1, t.Dependencies))*w.latency(), compute
 }
 
-// ChooseRuntime preserves the four policies and fairness order. Profiled
-// tasks have one slot and no sibling drain term. Never move a running lease.
+// ChooseRuntime preserves the four policies and fairness order. Only source
+// nodes may briefly defer to a busy peer. A running lease never moves.
 func (p Policy) ChooseRuntime(now time.Time, t RuntimeTask, fleet []RuntimeWorker) (Decision, error) {
-	if !p.Valid() || !t.Profile.Kind.Valid() || !runtimeprofile.ValidImageID(t.Profile.ImageID) || !runtimeprofile.ValidVersion(t.Version) || !runtimeprofile.ValidImageID("sha256:"+t.Approval) || !t.Placement.ValidFor(t.Owner) || !(t.CPU > 0 && t.CPU <= 1) || t.RAM < 64 || !(t.Bytes >= 0 && t.Bytes <= 256*MiB) {
+	deviceOK := t.Device == "" || t.Device == "cpu" || t.Device == "cuda" && (t.Profile.Kind == runtimeprofile.Scientific || t.Profile.Kind == runtimeprofile.Blender)
+	if !p.Valid() || !deviceOK || t.Dependencies < 0 || t.Dependencies > 16 ||
+		!t.Profile.Kind.Valid() || !runtimeprofile.ValidImageID(t.Profile.ImageID) || !runtimeprofile.ValidVersion(t.Version) ||
+		!runtimeprofile.ValidImageID("sha256:"+t.Approval) || !t.Placement.ValidFor(t.Owner) ||
+		!(t.CPU > 0 && t.CPU <= 1) || t.RAM < 64 || !(t.Bytes >= 0 && t.Bytes <= 256*MiB) {
 		return Decision{}, errors.New("invalid runtime scheduling request")
 	}
 	var best, preferred Decision
-	var incumbent Worker
+	// Keep candidate details on the stack. Only the winner escapes to the audit record.
+	var bestDetail, preferredDetail RuntimeDecision
+	var incumbent, preferredWorker Worker
 	excluded := make(map[string]int)
 	eligible := 0
 	for _, w := range fleet {
@@ -140,7 +152,7 @@ func (p Policy) ChooseRuntime(now time.Time, t RuntimeTask, fleet []RuntimeWorke
 		seconds := (detail.Preparation + transfer + compute + detail.Retrieval) / max(.25, reliability)
 		// The throughput feature uses invocations per second for this workload.
 		features := [7]float64{unit(w.FreeCPU / float64(w.CPU)), unit(float64(w.FreeRAM) / float64(w.RAM)), 1 - unit(float64(w.Queued)/float64(w.Slots)), 1 / (1 + detail.Preparation + compute), bench / (bench + 200*MiB), w.networkScore(t.Bytes + detail.ResultBytes), reliability}
-		d := Decision{Worker: w.ID, Strategy: p.Strategy, Runtime: &detail, RTT: w.latency(), Features: features, Transfer: transfer, Compute: compute, Seconds: seconds, JobSeconds: seconds, CPUAvailable: w.FreeCPU, RAMAvailable: w.FreeRAM, QueueDepth: w.Queued, InputBytes: t.Bytes, Fairness: !w.WaitingSince.IsZero() && now.Sub(w.WaitingSince) >= p.FairWait}
+		d := Decision{Worker: w.ID, Strategy: p.Strategy, RTT: w.latency(), Features: features, Transfer: transfer, Compute: compute, Seconds: seconds, JobSeconds: seconds, CPUAvailable: w.FreeCPU, RAMAvailable: w.FreeRAM, QueueDepth: w.Queued, InputBytes: t.Bytes, Fairness: !w.WaitingSince.IsZero() && now.Sub(w.WaitingSince) >= p.FairWait}
 		switch p.Strategy {
 		case LeastLoaded:
 			d.Score = (features[0] + features[1] + features[2]) / 3
@@ -155,10 +167,10 @@ func (p Policy) ChooseRuntime(now time.Time, t RuntimeTask, fleet []RuntimeWorke
 			d.Score = 1 / (1 + seconds)
 		}
 		if w.ID == t.Preferred {
-			preferred = d
+			preferred, preferredWorker, preferredDetail = d, w.Worker, detail
 		}
 		if best.Worker == "" || better(d, w.Worker, best, incumbent) {
-			best, incumbent = d, w.Worker
+			best, incumbent, bestDetail = d, w.Worker, detail
 		}
 	}
 	if best.Worker == "" {
@@ -170,15 +182,34 @@ func (p Policy) ChooseRuntime(now time.Time, t RuntimeTask, fleet []RuntimeWorke
 	} else if p.Strategy == CompletionTime && p.Elastic.Enabled && preferred.Worker != "" && preferred.Worker != best.Worker {
 		gain := preferred.Seconds - best.Seconds
 		if now.Sub(t.PlannedAt) < p.Elastic.Cooldown {
-			best = preferred
+			best, incumbent, bestDetail = preferred, preferredWorker, preferredDetail
 			reason = "cooldown"
 		} else if gain < math.Max(p.Elastic.MinGain.Seconds(), preferred.Seconds*float64(p.Elastic.MinPercent)/100) {
-			best = preferred
+			best, incumbent, bestDetail = preferred, preferredWorker, preferredDetail
 			reason = "below_minimum_gain"
 		} else {
 			reason = "faster_after_costs"
 		}
 	}
+	// A short wait for a measured, faster peer can beat starting the
+	// last few shards on a straggler. This never leases a busy worker.
+	if t.Graph && t.Dependencies == 0 && t.Remaining > 0 && !best.Fairness && p.Elastic.Enabled && p.Strategy == CompletionTime && !incumbent.WaitingSince.IsZero() && now.Sub(incumbent.WaitingSince) < p.PollWindow {
+		for _, w := range fleet {
+			if w.Queued != 1 || w.BusySeconds <= 0 || w.BusySeconds > p.PollWindow.Seconds() || w.Samples == 0 || w.ServiceSeconds <= 0 {
+				continue
+			}
+			w.Queued = 0
+			if t.exclude(w) != "" {
+				continue
+			}
+			cost, transfer, compute := t.estimate(w)
+			finish := w.BusySeconds + float64(t.Remaining)*(cost.Preparation+transfer+compute+cost.Retrieval)/max(.25, unit(w.Reliability))
+			if best.Seconds-finish > math.Max(p.Elastic.MinGain.Seconds(), best.Seconds*float64(p.Elastic.MinPercent)/100) {
+				return Decision{}, nil
+			}
+		}
+	}
+	best.Runtime = &bestDetail
 	best.Runtime.Reason = reason
 	best.Runtime.Rejected = excluded
 	best.Scored, best.Eligible = eligible, eligible

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "runtime": "python",
+  "entry_point": "main.py",
+  "inputs": [],
+  "dependencies": [],
+  "parallel": {
+    "tasks": [
+      {
+        "id": "left",
+        "parameter": 3,
+        "max_attempts": 2
+      },
+      {
+        "id": "right",
+        "parameter": 4,
+        "max_attempts": 2
+      },
+      {
+        "id": "combine",
+      "output": "value.txt",
+        "parameter": 5,
+        "needs": [
+          "left",
+          "right"
+        ],
+        "max_attempts": 2
+      }
+    ],
+    "aggregation": "sum"
+  }
+}

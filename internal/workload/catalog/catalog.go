@@ -10,6 +10,7 @@ import (
 	"grid.local/grid/internal/workload/nativejob"
 	"grid.local/grid/internal/workload/predefined"
 	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/renderjob"
 	"grid.local/grid/internal/workload/sciencejob"
 	"grid.local/grid/internal/workload/videojob"
 )
@@ -29,11 +30,12 @@ var builtins = []workload.AdapterDefinition{
 	{Adapter: workload.AdapterVersion{Name: "grid.java", Version: 1}, Category: workload.Java,
 		ExecutionID: javajob.Name, Environment: workload.LinuxContainer, InputKind: ProjectBundle, OutputKind: workload.JobArtifact, RequiresApproval: true},
 	{Adapter: workload.AdapterVersion{Name: "grid.python", Version: 1}, Category: workload.Python,
-		ExecutionID: pythonjob.Name, Environment: workload.LinuxContainer, InputKind: workload.ManagedDataset, OutputKind: workload.JobArtifact, RequiresApproval: true},
+		ExecutionID: pythonjob.Name, Environment: workload.LinuxContainer, InputKind: workload.ManagedDataset, AlternateInputKind: ProjectBundle, OutputKind: workload.JobArtifact, RequiresApproval: true},
 	{Adapter: workload.AdapterVersion{Name: "grid.build", Version: 1}, Category: workload.SoftwareBuild,
 		ExecutionID: buildjob.Name, Environment: workload.LinuxContainer, InputKind: ProjectBundle, OutputKind: workload.JobArtifact, RequiresApproval: true},
 	{Adapter: workload.AdapterVersion{Name: "grid.video", Version: 1}, Category: workload.VideoProcessing, ExecutionID: videojob.Name, Environment: workload.LinuxContainer, InputKind: videojob.InputKind, OutputKind: workload.JobArtifact, RequiresApproval: true},
 	{Adapter: workload.AdapterVersion{Name: "grid.scientific", Version: 1}, Category: workload.ScientificComputing, ExecutionID: sciencejob.Name, Environment: workload.LinuxContainer, InputKind: sciencejob.InputKind, OutputKind: "scientific-result", RequiresApproval: true},
+	{Adapter: workload.AdapterVersion{Name: "grid.render", Version: 1}, Category: workload.Rendering, ExecutionID: renderjob.Name, Environment: workload.LinuxContainer, InputKind: renderjob.InputKind, OutputKind: workload.JobArtifact, RequiresApproval: true},
 }
 
 func definition(name, id, input, output string, approval bool) workload.AdapterDefinition {

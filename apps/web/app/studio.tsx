@@ -32,6 +32,13 @@ type Upload = {
   sha256: string;
   size_bytes: number;
   status: string;
+  metadata?: {
+    video_codec: string;
+    audio_codec?: string;
+    frames: number;
+    width: number;
+    height: number;
+  };
   manifest?: { runtime: string; entry_point?: string; sources?: string[] };
 };
 const categories: Record<string, string> = {
@@ -42,6 +49,7 @@ const categories: Record<string, string> = {
   "software-build": "Software build",
   video: "Video processing",
   scientific: "Scientific computing",
+  render: "3D rendering",
 };
 const runtimeID = (d: Adapter) => d.adapter.name + ".v" + d.adapter.version;
 export function Studio({ c, initial }: { c: Cluster; initial?: string }) {
@@ -213,12 +221,16 @@ function RunForm({
     [uploadFailed, markFailed] = useState(false);
   const [dataset, choose] = useState(""),
     [priority, setPriority] = useState("0"),
-    [entry, configure] = useState("");
+    [entry, configure] = useState(""),
+    [distribute, setDistribute] = useState(false);
   const attempt = useRef({ body: "", key: "" });
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   const video = d?.category === "video",
-    python = d?.category === "python";
+    render = d?.category === "render",
+    native = d?.category === "c-cpp",
+    scientific = d?.category === "scientific",
+    python = d?.category === "python" && !a?.task_graph;
   const data = useRead<{ datasets: Dataset[] }>(
     python ? "/v1/datasets" : "",
     c.token,
@@ -231,6 +243,16 @@ function RunForm({
     c.manual,
     30000,
   );
+  const graphOnly = !!a?.task_graph || !!a?.sweep;
+  const canDistribute =
+    !graphOnly &&
+    (!!a?.science_shards || (!!a?.distributed && (video || native || render)));
+  const executionMode =
+    graphOnly || (canDistribute && distribute)
+      ? video
+        ? "auto"
+        : "parallel"
+      : "";
   const expected = video ? a?.input_sha256 : a?.package_sha256;
   const manifest = receipt?.manifest;
   const operation =
@@ -246,16 +268,23 @@ function RunForm({
             project_sha256: a.project_sha256,
             compatibility: { environment: d.environment },
           },
-          inputs: [{ kind: d.input_kind, ref }],
+          inputs: [
+            { kind: a.task_graph ? "project-package" : d.input_kind, ref },
+          ],
           outputs: [{ kind: d.output_kind }],
           priority: Number(priority),
-          retry: { max_attempts: 1 },
+          retry:
+            executionMode !== ""
+              ? { max_attempts: 3, side_effect_free: true }
+              : { max_attempts: 1 },
           permissions: { network: false, host_filesystem: false },
         }
       : null;
   const problem =
     !a || !d
-      ? "Review Execution approval to request access or check the owner’s decision."
+      ? render
+        ? "Ask the controller and worker owners to approve a Blender scene and prepare its pinned runtime."
+        : "Review Execution approval to request access or check the owner’s decision."
       : !a.cpu_percent || !a.ram_mib || !version(a)
         ? "Approval metadata unavailable. Update the controller."
         : receipt &&
@@ -330,10 +359,12 @@ function RunForm({
         if (disabled || !spec) return;
         void perform("Submitting…", async (signal) => {
           const body = JSON.stringify(spec);
-          if (attempt.current.body !== body)
-            attempt.current = { body, key: crypto.randomUUID() };
+          const submission = executionMode + "\n" + body;
+          if (attempt.current.body !== submission)
+            attempt.current = { body: submission, key: crypto.randomUUID() };
           const result = await request(
-            "/v1/workloads/specifications",
+            "/v1/workloads/specifications" +
+              (executionMode ? "?execution=" + executionMode : ""),
             c.token,
             {
               method: "POST",
@@ -360,7 +391,7 @@ function RunForm({
               <FileArchive />{" "}
               {video
                 ? "Media input"
-                : d?.category === "scientific"
+                : d?.category === "scientific" || render
                   ? "Operation"
                   : "Project"}
             </h2>
@@ -369,7 +400,7 @@ function RunForm({
             </a>
           </div>
           <div className="formBody">
-            {d?.category !== "scientific" && (!video || a) && (
+            {d?.category !== "scientific" && !render && (!video || a) && (
               <>
                 <label className="drop">
                   <UploadCloud />
@@ -487,7 +518,7 @@ function RunForm({
                 <code>{a?.input_sha256 || input.data?.files?.[0]?.sha256}</code>
               </label>
             )}
-            {d && (
+            {d && !render && (
               <Approvals
                 c={c}
                 category={d.category}
@@ -570,8 +601,32 @@ function RunForm({
                             : " + " + duration(a.run_timeout_seconds))
                         : duration(a.timeout_seconds),
                     ],
+                    ...(video && receipt?.metadata
+                      ? [
+                          [
+                            "Source video",
+                            `${receipt.metadata.video_codec} · ${receipt.metadata.width} × ${receipt.metadata.height} · ${receipt.metadata.frames} frames${receipt.metadata.audio_codec ? " · " + receipt.metadata.audio_codec : ""}`,
+                          ] as [string, string],
+                        ]
+                      : []),
+                    ...(render && a.frames && a.frames_per_task
+                      ? [
+                          [
+                            "Frames",
+                            `${a.frames} total · ${a.frames_per_task} per task`,
+                          ] as [string, string],
+                        ]
+                      : []),
+                    ...(native && a.units?.length
+                      ? [
+                          ["Translation units", a.units.join(", ")] as [
+                            string,
+                            string,
+                          ],
+                        ]
+                      : []),
                     ["Priority", priority],
-                    ["Attempts", 1],
+                    ["Attempts per task", spec.retry.max_attempts],
                     ["Network / host access", "Disabled"],
                     ["Output", spec.outputs[0].kind],
                   ]}
@@ -605,6 +660,45 @@ function RunForm({
               >
                 Discard failed upload
               </button>
+            )}
+            {a?.task_graph && (
+              <details>
+                <summary>Approved task graph</summary>
+                <p>
+                  {a.task_graph.aggregation === "sum" ? "Sum" : "Collect"}{" "}
+                  terminal task values
+                </p>
+                <ul>
+                  {a.task_graph.tasks.map((t) => (
+                    <li key={t.id}>
+                      {t.id}
+                      {t.needs?.length
+                        ? ` after ${t.needs.join(", ")}`
+                        : ""} · {t.max_attempts} attempts
+                      {t.output ? ` · ${t.output}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+            {!!a?.science_shards && (
+              <p>{a.science_shards} computations followed by aggregation.</p>
+            )}
+            {canDistribute && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={distribute}
+                  onChange={(e) => setDistribute(e.target.checked)}
+                />
+                {video
+                  ? "Distribute video when suitable"
+                  : render
+                    ? "Render frame ranges across workers"
+                    : scientific
+                      ? "Distribute numerical computations"
+                      : "Compile translation units across workers"}
+              </label>
             )}
             <button className="primary" disabled={disabled}>
               <Play />

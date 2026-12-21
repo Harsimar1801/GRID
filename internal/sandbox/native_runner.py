@@ -13,7 +13,8 @@ import sys
 import zipfile
 
 adapter, request = sys.argv[1], json.loads(sys.argv[2])
-compile_stage = request["stage"] == "compile"
+compile_stage = request["stage"] in ("compile", "unit", "link")
+unit_stage = request["stage"] == "unit"
 java = adapter == "grid.java.v1"
 jars = {jar["path"]: jar["sha256"] for jar in request.get("jars", [])}
 with zipfile.ZipFile("/input/project.zip") as archive:
@@ -55,6 +56,16 @@ if java:
         command = ["java", *flags, "-cp", class_path, main_class]
 elif compile_stage:
     command = request["command"]
+    if request["stage"] == "link":
+        objects = Path("/tmp/grid-objects")
+        objects.mkdir()
+        with zipfile.ZipFile("/input/program") as archive:
+            for i in range(request["objects"]):
+                name = f"{i:02d}.o"
+                content = archive.read(name)
+                if len(content) > 131072:
+                    raise ValueError("object exceeds artifact limit")
+                (objects / name).write_bytes(content)
 else:
     program = Path("/input/program").read_bytes()
     if hashlib.sha256(program).hexdigest() != request["digest"]:
@@ -73,6 +84,10 @@ def encoded(data):
 with open("/tmp/grid-stdout", "w+b") as stdout, open("/tmp/grid-stderr", "w+b") as stderr:
     environment = {"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/tmp", "TMPDIR": "/tmp",
                    "GRID_INPUT": "/project", "GRID_OUTPUT": "/output", "LC_ALL": "C"}
+    if not compile_stage:
+        for name in ("GRID_TASK_ID", "GRID_TASK_PARAMETER", "GRID_TASK_PARENTS"):
+            if name in request.get("task", {}):
+                environment[name] = request["task"][name]
     if java:
         environment["PATH"] += ":/opt/java/openjdk/bin"
     def run(args, output=stdout):
@@ -119,7 +134,7 @@ def artifact(name, data):
 if compile_stage:
     report = {"adapter": adapter, "compile": stage, "artifacts": []}
     if code == 0:
-        name = "program.jar" if java else "program.elf"
+        name = "program.jar" if java else "unit.o" if unit_stage else "program.elf"
         program = Path("/output/program.jar" if java else "/output/program").read_bytes()
         if len(program) > 131072:
             raise ValueError("build exceeds artifact limit")

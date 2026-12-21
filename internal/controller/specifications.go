@@ -19,6 +19,7 @@ import (
 	"grid.local/grid/internal/workload/nativejob"
 	"grid.local/grid/internal/workload/predefined"
 	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/renderjob"
 	"grid.local/grid/internal/workload/sciencejob"
 	"grid.local/grid/internal/workload/videojob"
 )
@@ -97,7 +98,7 @@ func (s *Server) submitSpecification(w http.ResponseWriter, r *http.Request) {
 		}
 		s.planVideo(w, r, spec.Inputs[0].Ref, spec.Runtime.ProjectSHA256, policy)
 		return
-	case nativejob.C, nativejob.CPP, javajob.Name, buildjob.Name, sciencejob.Name:
+	case nativejob.C, nativejob.CPP, javajob.Name, buildjob.Name, sciencejob.Name, renderjob.Name:
 		if len(spec.Inputs) != 1 || input.hasExecutionConfig() || policy.MinCPU != 0 || policy.MinRAM != 0 {
 			datasetError(w, ingest.ErrInvalid)
 			return
@@ -109,7 +110,13 @@ func (s *Server) submitSpecification(w http.ResponseWriter, r *http.Request) {
 			datasetError(w, ingest.ErrInvalid)
 			return
 		}
-		s.planPython(w, r, spec.Inputs[0].Ref, spec.Runtime.ProjectSHA256, policy)
+		if spec.Inputs[0].Kind == catalog.ProjectBundle {
+			s.planApproved(w, r, adapter.ExecutionID, spec.Inputs[0].Ref, spec.Runtime.ProjectSHA256, policy)
+		} else if r.URL.Query().Get("execution") == "parallel" {
+			problem(w, 400, "InvalidArgument", "parallel Python requires a project package")
+		} else {
+			s.planPython(w, r, spec.Inputs[0].Ref, spec.Runtime.ProjectSHA256, policy)
+		}
 		return
 	case predefined.Name, project.Runtime:
 		// Managed dataset adapters share the existing partition planner.
@@ -160,6 +167,8 @@ func (s *Server) workloadAdapters(w http.ResponseWriter, r *http.Request) {
 			enabled = s.Datasets != nil
 		case videojob.Name:
 			enabled = g.VideoApproval.Valid() && s.Datasets != nil
+		case renderjob.Name:
+			enabled = g.RenderApproval.Valid()
 		case sciencejob.Name:
 			enabled = g.ScientificApproval.Valid()
 		case buildjob.Name:

@@ -33,8 +33,13 @@ func (a *Approval) ValidTail(prev checkpoint.Simulation, hits float64) bool {
 	return remaining <= Interval && float64(a.countHits(prev, remaining)) == hits
 }
 
+func (a *Approval) VerifyHits(got float64) bool {
+	m := a.Operation.MonteCarlo
+	return m == nil || float64(a.countHits(checkpoint.Simulation{}, m.Samples)) == got
+}
+
 func (a *Approval) countHits(prev checkpoint.Simulation, n int) uint32 {
-	z := uint64(*a.Operation.MonteCarlo.Seed) + uint64(prev.Samples)*2*0x9e3779b97f4a7c15
+	z := uint64(*a.Operation.MonteCarlo.Seed) + (a.offset+uint64(prev.Samples))*2*0x9e3779b97f4a7c15
 	square := func() uint64 {
 		z += 0x9e3779b97f4a7c15
 		v := z

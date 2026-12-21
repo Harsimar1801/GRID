@@ -11,7 +11,7 @@ import (
 // MergeBatch combines a verified prefix and one new sandbox output. The result
 // remains a partition envelope, with repeated CSV header bytes counted once.
 func MergeBatch(ctx context.Context, c Config, prefix, batch []byte, header int64) ([]byte, error) {
-	if c.Format() == "images" || c.Validate() != nil {
+	if c.Validate() != nil {
 		return nil, workload.ErrInvalid
 	}
 	parts := [][]byte{batch}
@@ -33,6 +33,9 @@ func MergeBatch(ctx context.Context, c Config, prefix, batch []byte, header int6
 			}
 		}
 		return nil
+	}
+	if c.Format() == "images" {
+		return mergeImages(c, records)
 	}
 	var data any
 	var m Metrics

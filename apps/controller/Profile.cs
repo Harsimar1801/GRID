@@ -125,7 +125,7 @@ internal static class Profile {
             string pg=Secret();
             File.WriteAllLines(Path.Combine(stage,".env"),new[]{
                 "POSTGRES_PASSWORD="+pg,"GRID_DATABASE_URL=postgres://grid:"+pg+"@127.0.0.1:55432/grid?sslmode=disable",
-                "GRID_REDIS_ADDR=127.0.0.1:56379","GRID_OBJECT_ADDR=127.0.0.1:59000",
+                "GRID_OBJECT_ADDR=127.0.0.1:59000",
                 "GRID_OBJECT_ACCESS="+Secret(),"GRID_OBJECT_SECRET="+Secret(),"GRID_OBJECT_BUCKET=grid","GRID_OBJECT_TLS=false",
                 "GRID_RPC_ADDR="+host+":55051","GRID_HTTP_ADDR=127.0.0.1:55052","GRID_LAN_WORKERS="+(lan?"true":"false"),
                 "GRID_TAILSCALE_WORKERS="+(overlay?"true":"false"),
@@ -150,8 +150,18 @@ internal static class Profile {
             throw new InvalidOperationException("Switch Docker Desktop to Linux containers.");
         Run(docker,"compose version",App,15,"Docker Compose v2 is required.");
     }
+    internal static string RedisEndpoint(string binding){
+        const string loopback="127.0.0.1:";
+        int port;
+        if(!binding.StartsWith(loopback,StringComparison.Ordinal)
+            || !Int32.TryParse(binding.Substring(loopback.Length),System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture,out port)
+            || port<1 || port>65535)
+            throw new InvalidOperationException("Redis loopback binding unavailable. Check the local Compose services.");
+        return loopback+port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    }
     internal static string Compose(string action){
         return Run(LocalDocker(),"compose --project-name "+Project(Home)+" --env-file .env -f \""+Path.Combine(App,"compose.yaml")+"\" "+action,
-            Home,600,"Compose failed. Check Docker Desktop, image availability, storage and ports 55432, 56379 and 59000.");
+            Home,600,"Compose failed. Check Docker Desktop, image availability, storage and ports 55432 and 59000.");
     }
 }

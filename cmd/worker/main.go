@@ -99,7 +99,10 @@ func runAgent(ctx context.Context, c config.Config, enrolled func()) error {
 		}
 		agent.RuntimeInventory = cache.Discover
 		if c.ScientificApproval != nil {
-			agent.Scientific = &sandbox.Scientific{Cache: cache, Approval: c.ScientificApproval}
+			agent.Scientific = &sandbox.Scientific{Cache: cache, Approval: c.ScientificApproval, GPU: c.ScientificGPU}
+		}
+		if c.RenderApproval != nil {
+			agent.Render = &sandbox.Render{Cache: cache, Approval: c.RenderApproval, GPU: c.RenderGPU, ScenePath: c.RenderScene}
 		}
 		if c.VideoApproval != nil {
 			agent.Video = &sandbox.Video{Cache: cache, Approval: c.VideoApproval}

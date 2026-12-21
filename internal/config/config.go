@@ -23,6 +23,7 @@ import (
 	"grid.local/grid/internal/workload/javajob"
 	"grid.local/grid/internal/workload/nativejob"
 	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/renderjob"
 	"grid.local/grid/internal/workload/sciencejob"
 	"grid.local/grid/internal/workload/videojob"
 )
@@ -43,7 +44,11 @@ type Config struct {
 	JavaApproval       *javajob.Approval
 	BuildApproval      *buildjob.Approval
 	VideoApproval      *videojob.Approval
+	RenderApproval     *renderjob.Approval
+	RenderGPU          string
+	RenderScene        string
 	ScientificApproval *sciencejob.Approval
+	ScientificGPU      string
 	BuildBundle        string
 	JavaBundle         string
 	PythonBundle       string
@@ -460,10 +465,56 @@ func read(role string, get func(string) string) (Config, error) {
 					return c, errors.New("scientific approval requires one private worker, matching limits, dataset executor and cache")
 				}
 			}
+			if role == "worker" {
+				c.ScientificGPU = get("GRID_WORKER_SCIENTIFIC_GPU")
+				if a.Device == "cuda" && !renderjob.GPUDevice(c.ScientificGPU) || a.Device != "cuda" && c.ScientificGPU != "" {
+					return c, errors.New("CUDA scientific approval requires one locally selected NVIDIA GPU UUID")
+				}
+			}
 			c.ScientificApproval = a
+		}
+		if err := c.readRender(get, role); err != nil {
+			return c, err
 		}
 	}
 	return c, nil
+}
+
+func (c *Config) readRender(get func(string) string, role string) error {
+	key := "GRID_CONTROLLER_RENDER_APPROVAL"
+	if role == "worker" {
+		key = "GRID_WORKER_RENDER_APPROVAL"
+	}
+	path := get(key)
+	if path == "" {
+		return nil
+	}
+	approval, err := renderjob.Load(path)
+	if err != nil {
+		return err
+	}
+	profile, ok := c.RuntimeProfiles.Find(runtimeprofile.Blender)
+	if !ok || profile.ImageID != approval.Image {
+		return errors.New("render approval requires the matching Blender registry pin")
+	}
+	if role == "worker" {
+		c.RenderGPU = get("GRID_WORKER_RENDER_GPU")
+		c.RenderScene = get("GRID_WORKER_RENDER_SCENE")
+		if (approval.Scene != renderjob.Scene) != (c.RenderScene != "") {
+			return errors.New("approved .blend requires a matching worker-local scene path")
+		}
+		host, _, _ := net.SplitHostPort(c.RPC)
+		if c.RuntimeCacheBytes == 0 || c.Project != nil || c.PythonApproval != nil || c.NativeApproval != nil || c.JavaApproval != nil ||
+			c.BuildApproval != nil || c.VideoApproval != nil || c.ScientificApproval != nil || !approval.Placement.Local() || !approval.Allows(c.Offer.WorkerID) ||
+			c.ExecutionImageID == "" || int(c.Offer.MemoryMiB) < approval.RAM || !validAddress(c.RPC, true) && !PrivateIPv4(host) && !tailnet.IPv4(host) {
+			return errors.New("render approval requires one matching private worker, dataset executor, runtime cache and resource limits")
+		}
+		if approval.Device == "cuda" && !renderjob.GPUDevice(c.RenderGPU) || approval.Device != "cuda" && c.RenderGPU != "" {
+			return errors.New("CUDA render approval requires one locally selected NVIDIA GPU UUID")
+		}
+	}
+	c.RenderApproval = approval
+	return nil
 }
 
 func (c *Config) readRuntimeProfiles(get func(string) string, controller bool) error {

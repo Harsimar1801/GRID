@@ -25,7 +25,7 @@ const extras = [
   [
     "Examples.zip",
     "Example workloads",
-    "12 project ZIPs, synthetic datasets and reference files",
+    "16 project ZIPs, synthetic datasets and reference files",
   ],
   ["Guide.zip", "Offline guide", "Setup, troubleshooting, backup and removal"],
   [
@@ -53,11 +53,13 @@ export function Downloads() {
         <p className="notice">
           {mode === "local"
             ? "These verified files are available in this local preview. GitHub publication is pending."
-            : "Public downloads are pending release approval. The sizes and checksums below are for the v0.2.5 candidate."}
+            : "Public downloads are pending release approval. The sizes and checksums below are for the v0.3.0 candidate."}
         </p>
       )}
       <p>
-        <a href={previousRelease}>Find the previous v0.2.0 release on GitHub</a>
+        <a href={previousRelease}>
+          Find the published v0.2.5 release on GitHub
+        </a>
       </p>
       <div className="installers">
         {products.map(([name, Icon, copy]) => {

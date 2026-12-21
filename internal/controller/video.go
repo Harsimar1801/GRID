@@ -73,38 +73,50 @@ func (s *Server) videoUpload(w http.ResponseWriter, r *http.Request) {
 		problem(w, 503, "Unavailable", "media storage failed")
 		return
 	}
-	send(w, 201, map[string]any{"sha256": p.Input, "size_bytes": size, "status": "stored_for_isolated_validation"})
+	response := map[string]any{"sha256": p.Input, "size_bytes": size, "status": "stored_for_isolated_validation"}
+	if info, e := videojob.InspectMP4(f, size); e == nil {
+		response["metadata"] = info
+	}
+	send(w, 201, response)
 }
 
 // Verify in private storage before releasing the first byte. Object storage
 // never decides which worker may read an input or which result is visible.
 func (s *Server) readVideo(ctx context.Context, key, digest, name string, size int64, dst io.Writer) error {
+	f, n, err := s.openVideo(ctx, key, digest, name, size)
+	if err != nil {
+		return err
+	}
+	defer artifact.Close(f)
+	if dst != nil {
+		_, err = io.CopyN(dst, f, n)
+	}
+	return err
+}
+
+func (s *Server) openVideo(ctx context.Context, key, digest, name string, size int64) (*os.File, int64, error) {
 	if s.Datasets == nil || s.Datasets.Objects == nil {
-		return ingest.ErrInvalid
+		return nil, 0, ingest.ErrInvalid
 	}
 	src, err := s.Datasets.Objects.Open(ctx, key)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	defer src.Close()
 	f, err := os.CreateTemp("", "grid-media-read-*")
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
-	defer os.Remove(f.Name())
-	defer f.Close()
 	limit := int64(videojob.MaxInput)
 	if size > 0 {
 		limit = size
 	}
 	n, err := io.Copy(f, io.LimitReader(src, limit+1))
 	if err != nil || size > 0 && n != size || videojob.VerifyFile(f, n, digest, name) != nil {
-		return ingest.ErrIntegrity
+		artifact.Close(f)
+		return nil, 0, ingest.ErrIntegrity
 	}
-	if dst != nil {
-		_, err = io.CopyN(dst, f, n)
-	}
-	return err
+	return f, n, nil
 }
 
 func (s *Server) planVideo(w http.ResponseWriter, r *http.Request, input, approval string, policy execution.Policy) {
@@ -124,14 +136,40 @@ func (s *Server) planVideo(w http.ResponseWriter, r *http.Request, input, approv
 		return
 	}
 	defer s.packageStages.Add(-1)
-	var inputSize int64
-	count := inputWriter(func(b []byte) (int, error) { inputSize += int64(len(b)); return len(b), nil })
-	if err := s.readVideo(r.Context(), videoSource+input, input, "video.mp4", 0, count); err != nil {
+	source, inputSize, err := s.openVideo(r.Context(), videoSource+input, input, "video.mp4", 0)
+	if err != nil {
 		problem(w, 422, "InvalidInput", "upload the approved video before submission")
 		return
 	}
 	policy.IdempotencyKey = key
-	job, err := s.Jobs.SubmitVideo(r.Context(), p, policy, inputSize)
+	defer artifact.Close(source)
+	var job string
+	mode := r.URL.Query().Get("execution")
+	switch mode {
+	case "", "single":
+		job, err = s.Jobs.SubmitVideo(r.Context(), p, policy, inputSize)
+	case "auto", "parallel":
+		if !p.Distributed {
+			problem(w, 403, "PermissionDenied", "distributed video requires owner approval")
+			return
+		}
+		workers, e := s.Jobs.MediaWorkers(r.Context(), p.ID(), p.CPU, p.RAM)
+		if e != nil {
+			rpcError(w, failure(e))
+			return
+		}
+		count := 1
+		if info, err := videojob.InspectMP4(source, inputSize); err == nil {
+			count = min(info.Frames, videojob.ChooseSegments(inputSize, workers, p.CPU, p.RAM))
+			if mode == "parallel" && len(workers) >= 2 && info.Frames >= 2 && inputSize <= 16<<20 {
+				count = 2
+			}
+		}
+		job, err = s.Jobs.SubmitVideoGraph(r.Context(), p, policy, inputSize, count, mode)
+	default:
+		problem(w, 400, "InvalidArgument", "unknown video execution mode")
+		return
+	}
 	if err != nil {
 		rpcError(w, failure(err))
 		return
@@ -140,7 +178,13 @@ func (s *Server) planVideo(w http.ResponseWriter, r *http.Request, input, approv
 		s.Wake()
 	}
 	w.Header().Set("Location", "/v1/jobs/"+job)
-	send(w, 201, map[string]any{"job_id": job, "partitions": 1})
+	reply := map[string]any{"job_id": job, "partitions": 1}
+	if mode != "" && mode != "single" {
+		if snapshot, e := s.Jobs.Inspect(r.Context(), job); e == nil {
+			reply["partitions"] = snapshot.Partitions
+		}
+	}
+	send(w, 201, reply)
 }
 
 func (s *Server) videoDownload(w http.ResponseWriter, r *http.Request, id string, v videojob.Result) {
@@ -309,6 +353,9 @@ func (s *Server) CommitVideo(stream grpc.ClientStreamingServer[pb.CommitVideoReq
 	if err = s.Jobs.Record(ctx, checkpoint.Report{TaskID: h.TaskId, AttemptID: h.AttemptId, LeaseID: h.LeaseId, FencingToken: h.FencingToken, Value: &zero, Structured: h.Result, ArtifactBatch: batch, ArtifactRetention: retention}); err != nil {
 		s.abandonArtifacts(ctx, batch)
 		return failure(err)
+	}
+	if s.Wake != nil {
+		s.Wake()
 	}
 	return stream.SendAndClose(&pb.CommitVideoResponse{})
 }

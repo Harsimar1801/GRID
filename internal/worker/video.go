@@ -14,7 +14,16 @@ import (
 )
 
 func (a *Agent) processVideo(ctx context.Context, client pb.GridServiceClient, task *pb.Assignment, finish func(), stage func(context.Context, string) error) error {
-	return a.Video.Execute(ctx, func(ctx context.Context, w io.Writer) error { return a.fetch(ctx, client, task, w) },
+	var shard *videojob.Shard
+	if task.VideoShard != nil {
+		shard = &videojob.Shard{Index: int(task.VideoShard.Index), Count: int(task.VideoShard.Count)}
+		if !a.Video.Approval.Distributed || !shard.Valid() || len(task.VideoShard.ProtoReflect().GetUnknown()) != 0 {
+			return status.Error(codes.PermissionDenied, "video shard outside local approval")
+		}
+	}
+	return a.Video.ExecuteShard(ctx, shard, func(ctx context.Context, ordinal uint32, dst io.Writer) error {
+		return a.fetchPart(ctx, client, task, dst, &ordinal, nil)
+	}, func(ctx context.Context, w io.Writer) error { return a.fetch(ctx, client, task, w) },
 		func(ctx context.Context, n int) error {
 			_, err := client.Report(ctx, &pb.ReportRequest{TaskId: task.TaskId, LeaseId: task.LeaseId, AttemptId: task.AttemptId, FencingToken: task.FencingToken, Outcome: &pb.ReportRequest_VideoPercent{VideoPercent: uint32(n)}})
 			return err

@@ -14,10 +14,11 @@ const (
 	SoftwareBuild       Category = "software-build"
 	VideoProcessing     Category = "video"
 	ScientificComputing Category = "scientific"
+	Rendering           Category = "render"
 )
 
 func Categories() []Category {
-	return []Category{DatasetProcessing, Python, CCPP, Java, SoftwareBuild, VideoProcessing, ScientificComputing}
+	return []Category{DatasetProcessing, Python, CCPP, Java, SoftwareBuild, VideoProcessing, ScientificComputing, Rendering}
 }
 
 type AdapterVersion struct {

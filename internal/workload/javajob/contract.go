@@ -28,16 +28,17 @@ func (a *Approval) Allows(id string) bool { return a != nil && a.Placement.Inclu
 
 type Approval struct {
 	runtimeprofile.Placement
-	Worker       string `json:"worker"`
-	Package      string `json:"package_sha256"`
-	Image        string `json:"image_id"`
-	Version      string `json:"jdk_version"`
-	MainClass    string `json:"main_class"`
-	CPU          int    `json:"cpu_percent"`
-	RAM          int    `json:"ram_mib"`
-	Heap         int    `json:"heap_mib"`
-	BuildSeconds int    `json:"compile_timeout_seconds"`
-	RunSeconds   int    `json:"run_timeout_seconds"`
+	Worker       string                  `json:"worker"`
+	Package      string                  `json:"package_sha256"`
+	Image        string                  `json:"image_id"`
+	Version      string                  `json:"jdk_version"`
+	MainClass    string                  `json:"main_class"`
+	CPU          int                     `json:"cpu_percent"`
+	RAM          int                     `json:"ram_mib"`
+	Heap         int                     `json:"heap_mib"`
+	BuildSeconds int                     `json:"compile_timeout_seconds"`
+	RunSeconds   int                     `json:"run_timeout_seconds"`
+	Parallel     *projectbundle.Parallel `json:"parallel,omitempty"`
 }
 
 func (a *Approval) Bytes() []byte { raw, _ := json.Marshal(a); return raw }
@@ -51,7 +52,7 @@ func (a *Approval) Valid() bool {
 	if a == nil || !a.Placement.ValidFor(a.Worker) {
 		return false
 	}
-	return idPattern.MatchString(a.Worker) && projectbundle.ValidDigest(a.Package) &&
+	return (a.Parallel == nil || a.Parallel.Valid()) && idPattern.MatchString(a.Worker) && projectbundle.ValidDigest(a.Package) &&
 		runtimeprofile.ValidImageID(a.Image) && runtimeprofile.ValidVersion(a.Version) &&
 		len(a.MainClass) <= 160 && mainPattern.MatchString(a.MainClass) &&
 		(a.CPU == 10 || a.CPU == 50 || a.CPU == 100) && a.RAM >= 256 && a.RAM <= 4096 && a.RAM&(a.RAM-1) == 0 &&

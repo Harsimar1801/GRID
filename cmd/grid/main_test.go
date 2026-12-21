@@ -17,6 +17,21 @@ import (
 	"github.com/google/uuid"
 )
 
+func TestPhase66CLIParallelPaths(t *testing.T) {
+	plan, err := parseCommand("workload submit", []string{"spec.json", "--parallel", "--idempotency-key", "phase66"})
+	if err != nil || plan.path != "/v1/workloads/specifications?execution=parallel" || plan.key != "phase66" {
+		t.Fatal(plan, err)
+	}
+	job := uuid.NewString()
+	plan, err = parseCommand("workload status", []string{job, "--graph"})
+	if err != nil || plan.path != "/v1/jobs/"+job+"/application" {
+		t.Fatal(plan, err)
+	}
+	if _, err = parseCommand("workload submit", []string{"spec.json", "--idempotency-key="}); err == nil {
+		t.Fatal("accepted empty key")
+	}
+}
+
 func TestOperatorCommands(t *testing.T) {
 	job, task := uuid.NewString(), uuid.NewString()
 	root := "/v1/jobs/" + job

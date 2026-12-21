@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
@@ -9,9 +9,9 @@ const dir =
   "../../dist/windows/technical-preview/" +
   release.tag.slice(1) +
   "/github/assets";
-const mode =
-  process.env.GRID_SITE_DOWNLOADS ||
-  (!process.env.VERCEL && existsSync(dir) ? "local" : "pending");
+const mode = process.env.GRID_SITE_DOWNLOADS || "pending";
+if (mode === "local" && process.env.VERCEL)
+  throw Error("Local release files cannot be exported on Vercel");
 if (!["local", "pending", "github"].includes(mode))
   throw Error("Unknown download mode");
 const files = mode === "local" ? verifiedFiles(dir) : [];

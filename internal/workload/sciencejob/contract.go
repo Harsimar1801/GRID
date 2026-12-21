@@ -40,6 +40,9 @@ type Approval struct {
 	RAM       int       `json:"ram_mib"`
 	Seconds   int       `json:"timeout_seconds"`
 	Operation Operation `json:"operation"`
+	Device    string    `json:"device,omitempty"`
+	Parallel  *Parallel `json:"parallel,omitempty"`
+	offset    uint64
 }
 
 // Exactly one variant is allowed. No expression language or user code.
@@ -137,14 +140,14 @@ func (a *Approval) Valid() bool {
 	}
 	return a != nil && workerID.MatchString(a.Worker) && runtimeprofile.ValidImageID(a.Image) && runtimeprofile.ValidVersion(a.Version) && runtimeVersion.MatchString(a.Version) &&
 		(a.CPU == 10 || a.CPU == 50 || a.CPU == 100) && a.RAM >= 512 && a.RAM <= 4096 && a.RAM&(a.RAM-1) == 0 &&
-		a.Seconds > 0 && a.Seconds <= 300 && a.Operation.Kind() != "" && len(a.Bytes()) <= maxConfig
+		a.Seconds > 0 && a.Seconds <= 300 && a.Operation.Kind() != "" && (a.Device == "" || a.Device == "cpu" || a.Device == "cuda" && a.Operation.Multiply != nil) && (a.Parallel == nil || a.Shards() > 0) && len(a.Bytes()) <= maxConfig
 }
 func (a *Approval) Bytes() []byte { b, _ := json.Marshal(a); return b }
 func (a *Approval) ID() string {
 	if !a.Valid() {
 		return ""
 	}
-	return fmt.Sprintf("%x", sha256.Sum256(append([]byte("GRID scientific v1\x00"), a.Bytes()...)))
+	return fmt.Sprintf("%x", sha256.Sum256(append([]byte("GRID scientific v1\x00"), append(a.Bytes(), a.offsetIdentity()...)...)))
 }
 func decode(raw []byte, v any) bool {
 	// Go's JSON decoder silently converts null array elements to zero.

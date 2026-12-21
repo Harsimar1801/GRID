@@ -84,7 +84,7 @@ func writeProjectArtifact(w http.ResponseWriter, data []byte, digest, name strin
 func (s *Server) planPython(w http.ResponseWriter, r *http.Request, id, approval string, policy execution.Policy) {
 	g := s.grants(r.Context())
 	p := g.PythonApproval
-	if p == nil || p.ID() != approval {
+	if p == nil || p.Parallel != nil || p.ID() != approval {
 		problem(w, 403, "PermissionDenied", "Python invocation is outside controller approval")
 		return
 	}

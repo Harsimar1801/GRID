@@ -32,6 +32,22 @@ export type Approval = {
   runtime_version?: string;
   tool_version?: string;
   ffmpeg_version?: string;
+  blender_version?: string;
+  units?: string[];
+  science_shards?: number;
+  sweep?: boolean;
+  task_graph?: {
+    aggregation: string;
+    tasks: {
+      id: string;
+      needs?: string[];
+      max_attempts: number;
+      output?: string;
+    }[];
+  };
+  frames?: number;
+  frames_per_task?: number;
+  distributed?: boolean;
   operation?: string | { kind: string };
 };
 export function version(a: Approval) {
@@ -41,20 +57,26 @@ export function version(a: Approval) {
     a.compiler_version ||
     a.runtime_version ||
     a.tool_version ||
-    a.ffmpeg_version
+    a.ffmpeg_version ||
+    a.blender_version
   );
 }
 export function profile(a: Approval) {
   return (
     a.compiler ||
     a.profile ||
-    (a.ffmpeg_version ? "ffmpeg" : a.runtime.split(".")[1])
+    (a.ffmpeg_version
+      ? "ffmpeg"
+      : a.blender_version
+        ? "blender"
+        : a.runtime.split(".")[1])
   );
 }
 const names: Record<string, string> = {
   python: "Python",
   java: "Java",
   ffmpeg: "FFmpeg",
+  blender: "Blender",
   gcc: "GCC",
   clang: "Clang",
   scientific: "Scientific Python",
@@ -286,7 +308,9 @@ export function Registry({ c }: { c: Cluster }) {
               className="button"
               href={
                 "#studio/grid." +
-                ({ gcc: "c", clang: "cpp", ffmpeg: "video" }[p.kind] ||
+                ({ gcc: "c", clang: "cpp", ffmpeg: "video", blender: "render" }[
+                  p.kind
+                ] ||
                   (["java", "scientific", "python"].includes(p.kind)
                     ? p.kind
                     : "build")) +
@@ -381,6 +405,7 @@ function ProfileApproval({ c, pins }: { c: Cluster; pins: Profile[] }) {
     "clang",
     "java",
     "ffmpeg",
+    "blender",
     "scientific",
     "cmake",
     "maven",

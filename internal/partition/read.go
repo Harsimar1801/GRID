@@ -15,11 +15,14 @@ type RangeSource interface {
 }
 
 type Input struct {
-	Adapter   string
-	Approval  string
-	Key       string
-	DatasetID string
-	Manifest  []byte
+	Job         string
+	Application string
+	Join        bool
+	Adapter     string
+	Approval    string
+	Key         string
+	DatasetID   string
+	Manifest    []byte
 }
 
 // Stream writes a trusted plan in span order. Commit the output only on

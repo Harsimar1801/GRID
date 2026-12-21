@@ -31,8 +31,8 @@ const usage = `Usage: grid [--profile NAME] COMMAND
   workers list                           List workers
   runtimes list [WORKER]                 List approved profiles or one worker's capabilities
   project pack DIRECTORY ZIP             Build and validate a local project archive
-  workload submit SPEC.json [--idempotency-key KEY]
-  workload status JOB [--tasks]          Show job summary or tasks
+  workload submit SPEC.json [--parallel] [--idempotency-key KEY]
+  workload status JOB [--tasks | --graph]          Show job summary or tasks
   workload logs JOB TASK [--after ID] [--follow]
   workload cancel JOB
   artifact list JOB TASK                 List downloadable artifacts
@@ -205,22 +205,44 @@ func parseCommand(command string, p []string) (requestPlan, error) {
 			return invalid()
 		}
 	case "workload submit":
-		if len(p) == 3 && p[1] == "--idempotency-key" && len(p[2]) > 0 && len(p[2]) <= 128 &&
-			!strings.ContainsFunc(p[2], func(r rune) bool { return r < 33 || r > 126 }) {
-			plan.key = p[2]
-			p = p[:1]
+		if len(p) == 0 {
+			return invalid()
 		}
-		if len(p) != 1 {
+		opts := flag.NewFlagSet("submit", flag.ContinueOnError)
+		opts.SetOutput(io.Discard)
+		parallel := opts.Bool("parallel", false, "submit the approved graph")
+		opts.StringVar(&plan.key, "idempotency-key", "", "idempotency key")
+		if opts.Parse(p[1:]) != nil || opts.NArg() != 0 || len(plan.key) > 128 ||
+			strings.ContainsFunc(plan.key, func(r rune) bool { return r < 33 || r > 126 }) {
+			return invalid()
+		}
+		emptyKey := false
+		opts.Visit(func(f *flag.Flag) {
+			if f.Name == "idempotency-key" && plan.key == "" {
+				emptyKey = true
+			}
+		})
+		if emptyKey {
 			return invalid()
 		}
 		plan.method, plan.path, plan.mode, plan.file = http.MethodPost, "/v1/workloads/specifications", "submit", p[0]
+		if *parallel {
+			plan.path += "?execution=parallel"
+		}
 	case "workload status", "workload cancel":
 		if len(p) < 1 || uuid.Validate(p[0]) != nil {
 			return invalid()
 		}
 		plan.path = "/v1/jobs/" + p[0]
-		if command == "workload status" && len(p) == 2 && p[1] == "--tasks" {
-			plan.path += "/tasks"
+		if command == "workload status" && len(p) == 2 {
+			switch p[1] {
+			case "--tasks":
+				plan.path += "/tasks"
+			case "--graph":
+				plan.path += "/application"
+			default:
+				return invalid()
+			}
 			p = p[:1]
 		}
 		if len(p) != 1 {

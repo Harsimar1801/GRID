@@ -86,7 +86,13 @@ def controller(tmp, version, binaries=TOOLS):
     csc = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319/csc.exe"
     flags = (csc, "/nologo", "/platform:x64")
     shutil.copyfile(binaries / "dist-cert.exe", tmp / "grid-cert.exe")
-    shutil.copy(ROOT / "compose.yaml", tmp)
+    # Docker assigns a free loopback port for the installed Redis service.
+    # The developer stack retains its original port and environment defaults.
+    compose = (ROOT / "compose.yaml").read_text(encoding="utf8")
+    fixed_redis = '"127.0.0.1:56379:6379"'
+    if compose.count(fixed_redis) != 1:
+        raise RuntimeError("Expected a single developer Redis binding")
+    (tmp / "compose.yaml").write_text(compose.replace(fixed_redis, '"127.0.0.1::6379"'), encoding="utf8")
     run(*flags, "/main:ProfileTests", "/out:" + str(tmp / "profile-tests.exe"),
         APP / "Profile.cs", APP / "Manager.cs", APP / "ProfileTests.cs")
     run(tmp / "profile-tests.exe")
@@ -94,7 +100,7 @@ def controller(tmp, version, binaries=TOOLS):
         "/out:" + str(src / "GRID Controller.exe"), APP / "Profile.cs", APP / "Manager.cs")
     shutil.copyfile(tmp / "grid-cert.exe", src / "grid-cert.exe")
     shutil.copyfile(binaries / "dist-controller.exe", src / "controller.exe")
-    shutil.copy(ROOT / "compose.yaml", src)
+    shutil.copy(tmp / "compose.yaml", src)
     shutil.copy(APP / "Guide.txt", src)
     shutil.copytree(ROOT / "apps/web/out", src / "dashboard")
     if not (src / "dashboard/index.html").is_file():
@@ -120,7 +126,8 @@ def controller(tmp, version, binaries=TOOLS):
     output = tmp / f"GRID Controller_{version}_x64-setup.exe"
     compiler = Path(os.environ["LOCALAPPDATA"]) / "tauri/NSIS-3.13/makensis.exe"
     run(os.getenv("MAKENSIS", compiler), "/V2", f"/DOUTPUT={output}", f"/DICONFILE={icon}",
-        f"/DVERSION={version}", f"/DPAYLOAD={src}", f"/DREMOVEFILES={manifest}", APP / "installer.nsi")
+        f"/DVERSION={version}", f"/DPAYLOAD={src}", f"/DREMOVEFILES={manifest}",
+        f"/DCLEANLEGACY={APP / 'legacy-dashboard.nsh'}", APP / "installer.nsi")
     verify(output, files, tmp)
     return output
 

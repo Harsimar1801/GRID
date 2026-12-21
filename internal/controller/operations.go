@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"grid.local/grid/internal/application"
 	"grid.local/grid/internal/execution"
 	"grid.local/grid/internal/ingest"
 	"grid.local/grid/internal/partition"
@@ -20,11 +21,13 @@ import (
 	"grid.local/grid/internal/workload/javajob"
 	"grid.local/grid/internal/workload/predefined"
 	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/renderjob"
 	"grid.local/grid/internal/workload/sciencejob"
 	"grid.local/grid/internal/workload/videojob"
 )
 
 type operationRequest struct {
+	graph             *application.Request
 	Operation         json.RawMessage  `json:"operation"`
 	Policy            execution.Policy `json:"policy"`
 	MaxRecords        int64            `json:"max_records"`
@@ -111,18 +114,22 @@ func (s *Server) runtimes(w http.ResponseWriter, r *http.Request) {
 	}
 	if p := g.PythonApproval; p != nil {
 		rows = append(rows, map[string]any{"runtime": pythonjob.Name, "project_sha256": p.ID(), "image": p.Image, "python_version": p.Version,
-			"cpu_percent": p.CPU, "ram_mib": p.RAM, "timeout_seconds": p.Seconds, "package_sha256": p.Package, "input_sha256": p.Input})
+			"cpu_percent": p.CPU, "ram_mib": p.RAM, "timeout_seconds": p.Seconds, "package_sha256": p.Package, "input_sha256": p.Input, "task_graph": p.Parallel})
 	}
 	if p := g.NativeApproval; p != nil {
-		rows = append(rows, map[string]any{"runtime": p.Adapter, "project_sha256": p.ID(), "package_sha256": p.Package, "image": p.Image, "compiler": p.Compiler, "compiler_version": p.Version,
+		rows = append(rows, map[string]any{"runtime": p.Adapter, "project_sha256": p.ID(), "package_sha256": p.Package, "image": p.Image, "compiler": p.Compiler, "compiler_version": p.Version, "distributed": len(p.Units) > 1, "units": p.Units, "task_graph": p.Parallel,
 			"cpu_percent": p.CPU, "ram_mib": p.RAM, "compile_timeout_seconds": p.BuildSeconds, "run_timeout_seconds": p.RunSeconds, "run": p.Run})
 	}
 	if p := g.ScientificApproval; p.Valid() {
-		rows = append(rows, map[string]any{"runtime": sciencejob.Name, "project_sha256": p.ID(), "image": p.Image, "operation": p.Operation.Kind(), "runtime_version": p.Version,
+		rows = append(rows, map[string]any{"runtime": sciencejob.Name, "project_sha256": p.ID(), "image": p.Image, "operation": p.Operation.Kind(), "runtime_version": p.Version, "science_shards": p.Shards(), "device": p.Device, "sweep": p.Parallel != nil && len(p.Parallel.UpperBounds) > 0,
 			"cpu_percent": p.CPU, "ram_mib": p.RAM, "timeout_seconds": p.Seconds})
 	}
+	if p := g.RenderApproval; p.Valid() {
+		rows = append(rows, map[string]any{"runtime": renderjob.Name, "project_sha256": p.ID(), "image": p.Image, "blender_version": p.Version, "operation": p.Scene,
+			"distributed": p.Ranges() > 1, "frames": p.Frames, "frames_per_task": p.Batch, "device": p.Device, "cpu_percent": p.CPU, "ram_mib": p.RAM, "timeout_seconds": p.Seconds})
+	}
 	if p := g.VideoApproval; p.Valid() {
-		rows = append(rows, map[string]any{"runtime": videojob.Name, "project_sha256": p.ID(), "input_sha256": p.Input, "operation": p.Operation, "image": p.Image, "ffmpeg_version": p.Version,
+		rows = append(rows, map[string]any{"runtime": videojob.Name, "project_sha256": p.ID(), "input_sha256": p.Input, "operation": p.Operation, "image": p.Image, "ffmpeg_version": p.Version, "distributed": p.Distributed,
 			"cpu_percent": p.CPU, "ram_mib": p.RAM, "timeout_seconds": p.Seconds})
 	}
 	if p := g.BuildApproval; p.Valid() {
@@ -130,10 +137,59 @@ func (s *Server) runtimes(w http.ResponseWriter, r *http.Request) {
 			"cpu_percent": p.CPU, "ram_mib": p.RAM, "timeout_seconds": p.Seconds})
 	}
 	if p := g.JavaApproval; p != nil {
-		rows = append(rows, map[string]any{"runtime": javajob.Name, "project_sha256": p.ID(), "package_sha256": p.Package, "image": p.Image, "jdk_version": p.Version,
+		rows = append(rows, map[string]any{"runtime": javajob.Name, "project_sha256": p.ID(), "package_sha256": p.Package, "image": p.Image, "jdk_version": p.Version, "task_graph": p.Parallel,
 			"cpu_percent": p.CPU, "ram_mib": p.RAM, "compile_timeout_seconds": p.BuildSeconds, "run_timeout_seconds": p.RunSeconds, "main_class": p.MainClass})
 	}
 	send(w, 200, rows)
+}
+
+func (s *Server) submitApplication(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		method(w, http.MethodPost)
+		return
+	}
+	id := r.PathValue("id")
+	if !datasetID(w, id) {
+		return
+	}
+	var input struct {
+		application.Request
+		Policy            execution.Policy `json:"policy"`
+		MaxRecords        int64            `json:"max_records"`
+		CheckpointRecords *int64           `json:"checkpoint_records"`
+	}
+	if decodeSubmission(w, r, 4096, &input) != nil {
+		datasetError(w, ingest.ErrInvalid)
+		return
+	}
+	d, err := input.Resolve()
+	if err != nil {
+		datasetError(w, ingest.ErrInvalid)
+		return
+	}
+	cfg, err := json.Marshal(d.Operation())
+	if err != nil {
+		datasetError(w, ingest.ErrInvalid)
+		return
+	}
+	s.planOperation(w, r, id, operationRequest{graph: &input.Request, Operation: cfg, Policy: input.Policy, MaxRecords: input.MaxRecords, CheckpointRecords: input.CheckpointRecords}, nil)
+}
+
+func (s *Server) applicationStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		method(w, http.MethodGet)
+		return
+	}
+	id, ok := pathID(w, r)
+	if !ok {
+		return
+	}
+	body, err := s.Jobs.Application(r.Context(), id)
+	if err != nil {
+		resultError(w, err)
+		return
+	}
+	send(w, 200, body)
 }
 
 func (s *Server) submitOperation(w http.ResponseWriter, r *http.Request) {
@@ -190,7 +246,7 @@ func (s *Server) planOperation(w http.ResponseWriter, r *http.Request, id string
 		datasetError(w, ingest.ErrInvalid)
 		return
 	}
-	if input.PartitionProfile != "" {
+	if input.PartitionProfile != "" && input.PartitionProfile != "adaptive-images" {
 		if input.PartitionProfile != "throughput" || opts.CheckpointRecords != 0 ||
 			(config.Kind != "text.lines" && config.Kind != "text.stats") {
 			datasetError(w, ingest.ErrInvalid)
@@ -209,6 +265,21 @@ func (s *Server) planOperation(w http.ResponseWriter, r *http.Request, id string
 	if d.Format == "images" {
 		opts.CheckpointRecords = 0
 		opts.MaxRecords = 1
+	}
+	if input.PartitionProfile == "adaptive-images" {
+		if d.Format != "images" || pkg != nil || input.MaxRecords > 4 || input.CheckpointRecords != nil || input.graph != nil {
+			datasetError(w, ingest.ErrInvalid)
+			return
+		}
+		opts.AdaptiveImages = true
+		opts.ImageBatchLimit = input.MaxRecords
+		workers, err := s.Jobs.MediaWorkers(r.Context(), "", max(10, input.Policy.MinCPU), max(64, input.Policy.MinRAM))
+		if err != nil {
+			rpcError(w, failure(err))
+			return
+		}
+		opts.MaxRecords, opts.TargetBytes = application.ImagePartitions(config, len(d.Files), d.Size, input.MaxRecords, workers)
+		opts.CheckpointRecords = 1
 	}
 	setDatasetDeadlines(w, false)
 	manifest, err := (partition.Engine{}).Plan(r.Context(), s.Datasets.Objects, d, opts)
@@ -238,7 +309,13 @@ func (s *Server) planOperation(w http.ResponseWriter, r *http.Request, id string
 		return
 	}
 	var job string
-	if pkg != nil {
+	if input.graph != nil {
+		job, err = s.Jobs.SubmitApplication(r.Context(), manifest, *input.graph, input.Policy)
+		if errors.Is(err, workload.ErrInvalid) {
+			datasetError(w, ingest.ErrInvalid)
+			return
+		}
+	} else if pkg != nil {
 		job, err = s.Jobs.SubmitProject(r.Context(), manifest, pkg, input.Policy)
 	} else {
 		job, err = s.Jobs.SubmitOperation(r.Context(), manifest, normalized, input.Policy)
@@ -252,6 +329,11 @@ func (s *Server) planOperation(w http.ResponseWriter, r *http.Request, id string
 		return
 	}
 	s.Wake()
+	if input.graph != nil {
+		w.Header().Set("Location", "/v1/jobs/"+job+"/application")
+		send(w, 201, map[string]any{"job_id": job, "kind": input.graph.Kind, "source_partitions": len(manifest.Parts)})
+		return
+	}
 	w.Header().Set("Location", "/v1/jobs/"+job)
 	send(w, 201, map[string]any{"job_id": job, "aggregation": config.Aggregation(), "partitions": len(manifest.Parts), "checkpoint_records": opts.CheckpointRecords})
 }

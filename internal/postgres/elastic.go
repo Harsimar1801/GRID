@@ -42,7 +42,7 @@ func balancePending(ctx context.Context, tx pgx.Tx, now time.Time, p scheduler.P
  AND c.a=least(r.worker_id COLLATE "C",$2::text) AND c.b=greatest(r.worker_id COLLATE "C",$2::text)
  LEFT JOIN balance_cooldowns fc ON fc.job_id=t.job_id
  AND fc.a=least(r.worker_id COLLATE "C",$6::text) AND fc.b=greatest(r.worker_id COLLATE "C",$6::text)
- WHERE t.job_id=$1 AND t.state='pending' ORDER BY t.id LIMIT $4`, job, caller, now.Add(-p.Elastic.Cooldown), scheduler.RouteWindow, l.TaskID, candidate)
+ WHERE t.job_id=$1 AND t.state='pending' AND (t.dag_parents IS NULL OR grid_ready(t.job_id,t.dag_parents)) ORDER BY t.id LIMIT $4`, job, caller, now.Add(-p.Elastic.Cooldown), scheduler.RouteWindow, l.TaskID, candidate)
 	if err != nil {
 		return nil, err
 	}

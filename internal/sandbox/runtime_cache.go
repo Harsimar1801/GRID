@@ -322,6 +322,8 @@ func (c *RuntimeCache) reconcileRuntime(engine runtimeEngine, rec runtimeReceipt
 		names = append(names, nativeName(rec.Tag, "compile"), nativeName(rec.Tag, "run"))
 	case runtimeprofile.Java:
 		names = append(names, javaName(rec.Tag, "compile"), javaName(rec.Tag, "run"))
+	case runtimeprofile.Blender:
+		names = append(names, renderName(rec.Tag))
 	case runtimeprofile.FFmpeg:
 		names = append(names, videoName(rec.Tag))
 	default:
@@ -375,6 +377,11 @@ func (c *RuntimeCache) Clean(ctx context.Context, kind runtimeprofile.Kind) erro
 	}
 	if cleanupErr := c.reconcileRuntime(engine, rec); cleanupErr != nil {
 		return cleanupErr
+	}
+	if kind == runtimeprofile.GCC || kind == runtimeprofile.Clang {
+		if err = pruneNativeCache(c.dir, string(kind)+"-unit-", 0); err != nil {
+			return ErrRuntimeCache
+		}
 	}
 	if kind.Build() {
 		if err := c.clearBuild(kind); err != nil {

@@ -12,6 +12,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	pb "grid.local/grid/gen/grid/v1"
+	"grid.local/grid/internal/application"
 	"grid.local/grid/internal/artifact"
 	"grid.local/grid/internal/checkpoint"
 	"grid.local/grid/internal/eta"
@@ -28,8 +29,10 @@ import (
 	"grid.local/grid/internal/workload/dataset"
 	"grid.local/grid/internal/workload/javajob"
 	"grid.local/grid/internal/workload/nativejob"
+	"grid.local/grid/internal/workload/paralleljob"
 	"grid.local/grid/internal/workload/predefined"
 	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/renderjob"
 	"grid.local/grid/internal/workload/sciencejob"
 	"grid.local/grid/internal/workload/videojob"
 )
@@ -56,10 +59,21 @@ type Repository interface {
 	SubmitProject(context.Context, partition.Manifest, *project.Package, execution.Policy) (string, error)
 	SubmitPython(context.Context, partition.Manifest, *pythonjob.Approval, execution.Policy) (string, error)
 	SubmitNative(context.Context, *nativejob.Approval, execution.Policy) (string, error)
+	SubmitNativeGraph(context.Context, *nativejob.Approval, execution.Policy) (string, error)
+	SubmitRender(context.Context, *renderjob.Approval, execution.Policy, bool) (string, error)
+	RuntimeDependency(context.Context, string, string, int) ([]byte, error)
 	SubmitVideo(context.Context, *videojob.Approval, execution.Policy, int64) (string, error)
+	SubmitVideoGraph(context.Context, *videojob.Approval, execution.Policy, int64, int, string) (string, error)
+	MediaWorkers(context.Context, string, int, int) ([]videojob.Worker, error)
+	VideoDependency(context.Context, string, string, int) (string, videojob.Result, error)
 	SubmitScientific(context.Context, *sciencejob.Approval, execution.Policy) (string, error)
+	SubmitAdaptiveScience(context.Context, *sciencejob.Approval, execution.Policy) (string, error)
+	SubmitScienceGraph(context.Context, *sciencejob.Approval, execution.Policy) (string, error)
+	SubmitParallelProject(context.Context, string, []byte, execution.Policy) (string, error)
 	SubmitBuild(context.Context, *buildjob.Approval, execution.Policy) (string, error)
 	SubmitJava(context.Context, *javajob.Approval, execution.Policy) (string, error)
+	SubmitApplication(context.Context, partition.Manifest, application.Request, execution.Policy) (string, error)
+	Application(context.Context, string) (json.RawMessage, error)
 	SubmitOperation(context.Context, partition.Manifest, []byte, execution.Policy) (string, error)
 	PartitionResult(context.Context, string) ([]byte, error)
 	OperationResults(context.Context, string) (predefined.Config, predefined.Stream, error)
@@ -91,6 +105,7 @@ type Server struct {
 	NativeApproval     *nativejob.Approval
 	BuildApproval      *buildjob.Approval
 	VideoApproval      *videojob.Approval
+	RenderApproval     *renderjob.Approval
 	ScientificApproval *sciencejob.Approval
 	JavaApproval       *javajob.Approval
 	uploads            uploads
@@ -208,6 +223,9 @@ func (s *Server) Claim(ctx context.Context, r *pb.ClaimRequest) (*pb.ClaimRespon
 	if p := g.ScientificApproval; p.Valid() && r.PredefinedOperations && p.Allows(r.WorkerId) && p.ID() == r.ProjectSha256 && transport.PrivateWorker(ctx, r.WorkerId) {
 		offer.ProjectSHA256 = r.ProjectSha256
 	}
+	if p := g.RenderApproval; p.Valid() && r.PredefinedOperations && p.Allows(r.WorkerId) && p.ID() == r.ProjectSha256 && transport.PrivateWorker(ctx, r.WorkerId) {
+		offer.ProjectSHA256 = r.ProjectSha256
+	}
 	if p := g.VideoApproval; p.Valid() && r.PredefinedOperations && p.Allows(r.WorkerId) && p.ID() == r.ProjectSha256 && transport.PrivateWorker(ctx, r.WorkerId) {
 		offer.ProjectSHA256 = r.ProjectSha256
 	}
@@ -271,7 +289,15 @@ func (s *Server) Claim(ctx context.Context, r *pb.ClaimRequest) (*pb.ClaimRespon
 	if p := l.Simulation; p != nil {
 		simulation = &pb.SimulationCheckpoint{Version: p.Version, Samples: p.Samples, Hits: p.Hits}
 	}
-	return &pb.ClaimResponse{Assignment: &pb.Assignment{Simulation: simulation, ProjectSha256: l.ProjectSHA256, BatchPlan: plan, TaskId: l.TaskID, AttemptId: l.AttemptID, FencingToken: l.FencingToken, LeaseId: l.ID, InputKey: l.Partition.Input, Adapter: l.Partition.Adapter, LeaseSeconds: uint32(s.Scheduler.LeaseSeconds), OperationConfig: l.Partition.Operation, RetryAvailable: l.RetryAvailable}}, nil
+	var shard *pb.VideoShard
+	if l.VideoShard != nil {
+		shard = &pb.VideoShard{Index: uint32(l.VideoShard.Index), Count: uint32(l.VideoShard.Count)}
+	}
+	var node *pb.ApplicationNode
+	if l.ApplicationNode != nil {
+		node = &pb.ApplicationNode{Ordinal: uint32(l.ApplicationNode.Ordinal), Sources: uint32(l.ApplicationNode.Sources)}
+	}
+	return &pb.ClaimResponse{Assignment: &pb.Assignment{ApplicationNode: node, VideoShard: shard, Simulation: simulation, ProjectSha256: l.ProjectSHA256, BatchPlan: plan, TaskId: l.TaskID, AttemptId: l.AttemptID, FencingToken: l.FencingToken, LeaseId: l.ID, InputKey: l.Partition.Input, Adapter: l.Partition.Adapter, LeaseSeconds: uint32(s.Scheduler.LeaseSeconds), OperationConfig: l.Partition.Operation, RetryAvailable: l.RetryAvailable}}, nil
 }
 
 func (s *Server) Report(ctx context.Context, r *pb.ReportRequest) (*pb.ReportResponse, error) {
@@ -335,7 +361,10 @@ func (s *Server) Report(ctx context.Context, r *pb.ReportRequest) (*pb.ReportRes
 			_, javaErr := javajob.ParseResult(raw)
 			_, buildErr := buildjob.ParseResult(raw)
 			_, scienceErr := sciencejob.ParseResult(raw)
-			if rec.Checkpoint && buildErr != nil || pyErr != nil && nativeErr != nil && javaErr != nil && buildErr != nil && scienceErr != nil {
+			_, unitErr := nativejob.ParseUnit(raw)
+			_, renderErr := renderjob.ParseResult(raw)
+			_, parallel := paralleljob.ParseResult(raw)
+			if rec.Checkpoint && buildErr != nil || pyErr != nil && nativeErr != nil && javaErr != nil && buildErr != nil && scienceErr != nil && unitErr != nil && renderErr != nil && !parallel {
 				return nil, status.Error(codes.InvalidArgument, "invalid structured result")
 			}
 		}

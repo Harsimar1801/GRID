@@ -6,15 +6,18 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"grid.local/grid/internal/application"
 	"grid.local/grid/internal/checkpoint"
 	"grid.local/grid/internal/execution"
 	"grid.local/grid/internal/project"
 	"grid.local/grid/internal/scheduler"
 	"grid.local/grid/internal/workload"
 	"grid.local/grid/internal/workload/sciencejob"
+	"grid.local/grid/internal/workload/videojob"
 )
 
 type Store struct{ Pool *pgxpool.Pool }
@@ -134,7 +137,7 @@ func (s Store) acquire(ctx context.Context, offer scheduler.Offer, seconds int, 
 		if tag.RowsAffected() == 0 {
 			return execution.ErrSession
 		}
-		var job string
+		var job, kind string
 		var state execution.State
 		var l execution.Lease
 		var ordinal int
@@ -158,7 +161,7 @@ func (s Store) acquire(ctx context.Context, offer scheduler.Offer, seconds int, 
 					return err
 				}
 			}
-			err = tx.QueryRow(ctx, `SELECT id,state,adapter,operation_config,project_sha256,batch_checkpoints,`+attemptLimit+`,min_cpu,min_ram_mib FROM jobs j
+			err = tx.QueryRow(ctx, `SELECT id,state,adapter,operation_config,project_sha256,batch_checkpoints,`+attemptLimit+`,min_cpu,min_ram_mib,application_kind FROM jobs j
    WHERE state IN ('queued','running') AND id<>ALL($4::uuid[])
     AND (j.project_sha256='' OR j.project_sha256=$5) AND (operation_config IS NULL OR $2) AND (NOT batch_checkpoints OR $3)
     AND EXISTS(SELECT 1 FROM workers w JOIN worker_health h ON h.id=w.id
@@ -169,8 +172,8 @@ func (s Store) acquire(ctx context.Context, offer scheduler.Offer, seconds int, 
       AND coalesce((w.hardware_profile->>'logical_cores')::float8,w.cpu_slots)*
        (1-coalesce((w.hardware_profile->>'cpu_utilization_percent')::float8,0)/100)>=j.min_cpu/100.0)
     AND NOT EXISTS(SELECT 1 FROM tasks WHERE worker_id=$1 AND state IN ('leased','running'))
-    AND EXISTS(SELECT 1 FROM tasks WHERE job_id=j.id AND (state='pending' OR (state='retrying' AND retry_at<=clock_timestamp())))
-   ORDER BY priority DESC,created_at,id LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED`, worker, offer.PredefinedOperations, offer.CheckpointVersion == checkpoint.Version, skipped, approved).Scan(&job, &state, &l.Partition.Adapter, &l.Partition.Operation, &l.ProjectSHA256, &batched, &maxAttempts, &minCPU, &minRAM)
+    AND EXISTS(SELECT 1 FROM tasks WHERE job_id=j.id AND (dag_parents IS NULL OR grid_ready(job_id,dag_parents)) AND (state='pending' OR (state='retrying' AND retry_at<=clock_timestamp())))
+   ORDER BY priority DESC,created_at,id LIMIT 1 FOR NO KEY UPDATE SKIP LOCKED`, worker, offer.PredefinedOperations, offer.CheckpointVersion == checkpoint.Version, skipped, approved).Scan(&job, &state, &l.Partition.Adapter, &l.Partition.Operation, &l.ProjectSHA256, &batched, &maxAttempts, &minCPU, &minRAM, &kind)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}
@@ -182,7 +185,7 @@ func (s Store) acquire(ctx context.Context, offer scheduler.Offer, seconds int, 
 			// under the lock for both queue paths before changing any job state.
 			var bytes int64
 			var pending bool
-			err = tx.QueryRow(ctx, `SELECT id,coalesce(input_bytes,16777216),state='pending' FROM tasks WHERE job_id=$1
+			err = tx.QueryRow(ctx, `SELECT id,coalesce(input_bytes,16777216),state='pending' FROM tasks WHERE job_id=$1 AND (dag_parents IS NULL OR grid_ready(job_id,dag_parents))
 			AND (state='pending' OR (state='retrying' AND retry_at<=clock_timestamp()))
 			ORDER BY attempts,id LIMIT 1`, job).Scan(&l.TaskID, &bytes, &pending)
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -197,7 +200,7 @@ func (s Store) acquire(ctx context.Context, offer scheduler.Offer, seconds int, 
 				if policy != nil {
 					effective = *policy
 				}
-				decision, err = selectWorker(ctx, tx, effective, job, worker, &l, scheduler.Task{CPU: float64(minCPU) / 100, RAM: minRAM, Bytes: float64(bytes)}, batched, pending)
+				decision, err = selectWorker(ctx, tx, effective, job, worker, kind, &l, scheduler.Task{CPU: float64(minCPU) / 100, RAM: minRAM, Bytes: float64(bytes)}, batched, pending)
 				if err != nil {
 					return err
 				}
@@ -231,17 +234,60 @@ func (s Store) acquire(ctx context.Context, offer scheduler.Offer, seconds int, 
 				return err
 			}
 		}
-		err = tx.QueryRow(ctx, `UPDATE tasks SET state='leased',attempts=attempts+1,retry_at=NULL,attempt_id=gen_random_uuid(),
+		var manifest []byte
+		if kind == application.SumKind {
+			manifest, err = joinManifest(ctx, tx, job, l.TaskID, kind)
+			// A broken immutable dependency cannot be repaired by another
+			// worker. Do not let it permanently block the head of the queue.
+			if errors.Is(err, workload.ErrInvalid) {
+				slog.Warn("application dependency invalid", "job_id", job, "task_id", l.TaskID)
+				return terminate(ctx, tx, job, execution.Failed)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if runtimeGraph(kind) {
+			l.ApplicationNode, err = runtimeNode(ctx, tx, job, l.TaskID)
+			if err != nil {
+				return err
+			}
+		}
+		if kind == videojob.GraphKind {
+			l.VideoShard, err = videoShard(ctx, tx, job, l.TaskID)
+			if err != nil {
+				return err
+			}
+			if l.VideoShard != nil && l.VideoShard.Assembly() {
+				if err = verifyVideoSegments(ctx, tx, job, *l.VideoShard, nil); errors.Is(err, workload.ErrInvalid) {
+					slog.Warn("video segments invalid", "job_id", job, "task_id", l.TaskID)
+					return terminate(ctx, tx, job, execution.Failed)
+				} else if err != nil {
+					return err
+				}
+			}
+		}
+		err = tx.QueryRow(ctx, `UPDATE tasks SET input_manifest=coalesce($5::jsonb,input_manifest),
+ input_bytes=coalesce(($5::jsonb->>'size_bytes')::bigint,input_bytes), state='leased',attempts=attempts+1,retry_at=NULL,attempt_id=gen_random_uuid(),
    worker_id=$2,lease_id=gen_random_uuid(),expires_at=clock_timestamp()+make_interval(secs=>$3)
    WHERE job_id=$1 AND (state='pending' OR (state='retrying' AND retry_at<=clock_timestamp()))
-   AND id=$4
-   RETURNING id,lease_id,input_key,attempt_id,attempts`, job, worker, seconds, l.TaskID).Scan(&l.TaskID, &l.ID, &l.Partition.Input, &l.AttemptID, &ordinal)
+   AND id=$4 AND (dag_parents IS NULL OR grid_ready(job_id,dag_parents))
+   RETURNING id,lease_id,input_key,attempt_id,attempts,least(node_attempts,$6::int)`, job, worker, seconds, l.TaskID, manifest, maxAttempts).Scan(&l.TaskID, &l.ID, &l.Partition.Input, &l.AttemptID, &ordinal, &maxAttempts)
 		if errors.Is(err, pgx.ErrNoRows) {
 			// A vanished selection must roll back the entire plan.
 			return execution.ErrStale
 		}
 		if err != nil {
 			return err
+		}
+		if kind == videojob.GraphKind {
+			l.Partition.Input, err = videoInput(l.Partition.Operation)
+			if err != nil {
+				return err
+			}
+		}
+		if l.ApplicationNode != nil {
+			l.Partition.Input = l.ProjectSHA256
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO task_attempts(id,task_id,ordinal,worker_id,lease_id,expires_at,scheduling_decision,owner_session)
         SELECT attempt_id,id,attempts,worker_id,lease_id,expires_at,$2::jsonb,$3 FROM tasks WHERE id=$1`, l.TaskID, decision, offer.SessionID)

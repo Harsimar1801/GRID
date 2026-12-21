@@ -16,7 +16,9 @@ export async function verifyGitHubRelease(fetchRelease = fetch) {
   if (
     published.draft !== false ||
     published.tag_name !== tag ||
-    !Array.isArray(published.assets)
+    published.prerelease !== true ||
+    !Array.isArray(published.assets) ||
+    published.assets.length !== Object.keys(assets).length
   )
     throw Error("Expected a published GitHub release for " + tag);
   const prefix = `https://github.com/${repository}/releases/download/${tag}/`;

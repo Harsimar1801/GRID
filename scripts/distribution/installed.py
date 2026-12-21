@@ -157,7 +157,7 @@ def java(token, exe, scratch, env, request, image):
     print("PASS installed Java approval, compile, run and artifact", flush=True)
 
 
-def exercise(controller, worker, scratch, image, upgrade=None, browser=None):
+def exercise(controller, worker, scratch, image, upgrade=None, browser=None, legacy_redis_autobind=False):
     profile = scratch / "private"
     profile.mkdir()
     work = scratch / "agent"
@@ -184,15 +184,36 @@ def exercise(controller, worker, scratch, image, upgrade=None, browser=None):
     env.update(POSTGRES_PASSWORD=pg, GRID_OBJECT_ACCESS=access, GRID_OBJECT_SECRET=secret,
                GRID_OBJECT_ADDR="127.0.0.1:59000", GRID_OBJECT_BUCKET="grid", GRID_OBJECT_TLS="false",
                GRID_RPC_ADDR=settings["address"], GRID_HTTP_ADDR="127.0.0.1:55052",
-               GRID_REDIS_ADDR="127.0.0.1:56379", GRID_LEASE_SECONDS="60", GRID_ELASTIC_ENABLED="true",
+               GRID_LEASE_SECONDS="60", GRID_ELASTIC_ENABLED="true",
                GRID_DATABASE_URL=f"postgres://grid:{pg}@127.0.0.1:55432/grid?sslmode=disable")
     project = "grid-install-smoke-" + secrets.token_hex(8)
     docker = shutil.which("docker", path=env["Path"])
-    compose = ("--host", "npipe:////./pipe/dockerDesktopLinuxEngine",
-               "compose", "-p", project, "-f", controller / "compose.yaml")
+    compose_file = controller / "compose.yaml"
+    if legacy_redis_autobind:
+        fixed = '"127.0.0.1:56379:6379"'
+        old = compose_file.read_text(encoding="utf8")
+        if old.count(fixed) != 1:
+            raise RuntimeError("Expected fixed Redis port in the legacy fixture")
+        compose_file = scratch / "legacy-compose.yaml"
+        compose_file.write_text(old.replace(fixed, '"127.0.0.1::6379"'), encoding="utf8")
+        print("Using an alternate loopback Redis binding for the legacy test fixture", flush=True)
+    def command_for(file):
+        return ("--host", "npipe:////./pipe/dockerDesktopLinuxEngine",
+                "compose", "-p", project, "-f", file)
+
+    def start_services(compose):
+        invoke(docker, *compose, "up", "-d", "--wait", "--pull", "never", cwd=profile, env=env)
+        binding = subprocess.check_output([docker, *compose, "port", "redis", "6379"],
+                                          cwd=profile, env=env, timeout=15, text=True).strip()
+        host, sep, port = binding.partition(":")
+        if host != "127.0.0.1" or not sep or not port.isascii() or not port.isdecimal() or not 0 < int(port) <= 65535:
+            raise RuntimeError("Invalid Redis loopback binding in smoke test")
+        env["GRID_REDIS_ADDR"] = binding
+
+    compose = command_for(compose_file)
     controller_exe = controller / "controller.exe"
     try:
-        invoke(docker, *compose, "up", "-d", "--wait", "--pull", "never", cwd=profile, env=env)
+        start_services(compose)
         with child(controller_exe, profile, env, timeout=180, stderr=subprocess.DEVNULL) as engine:
             assert engine.stdout.readline().strip() == b"ready"
             assert check_page(3000, "/") == (controller / "dashboard/index.html").read_bytes()
@@ -242,6 +263,8 @@ def exercise(controller, worker, scratch, image, upgrade=None, browser=None):
                 java(token, exe, work, worker_env, request, image)
         if upgrade:
             upgrade()
+            compose = command_for(controller / "compose.yaml")
+            start_services(compose)
         with child(controller_exe, profile, env, stderr=subprocess.DEVNULL) as engine:
             assert engine.stdout.readline().strip() == b"ready"
             assert api(token, f"/v1/jobs/{job}/artifact") == (data, checksum)
@@ -262,10 +285,14 @@ def main():
     parser.add_argument("release", type=Path)
     parser.add_argument("--upgrade-from", type=Path)
     parser.add_argument("--workloads", action="store_true")
+    parser.add_argument("--legacy-redis-autobind", action="store_true",
+                        help="Use a Docker-assigned Redis port in the disposable upgrade fixture")
     parser.add_argument("--java-image")
     parser.add_argument("--browser", type=Path)
     parser.add_argument("--native-worker", action="store_true", help="Also exercise the installed Tauri window on an interactive desktop")
     args = parser.parse_args()
+    if args.legacy_redis_autobind and not (args.workloads and args.upgrade_from):
+        parser.error("--legacy-redis-autobind requires --upgrade-from and --workloads")
     release = args.release.resolve()
     roles = ("Controller", "Worker")
     appdata = Path(os.environ["LOCALAPPDATA"])
@@ -305,7 +332,8 @@ def main():
             install(args.upgrade_from.resolve() if args.upgrade_from else release)
             if args.workloads:
                 upgrade = (lambda: install(release)) if args.upgrade_from else None
-                exercise(paths["Controller"], paths["Worker"], tmp, args.java_image, upgrade, args.browser)
+                exercise(paths["Controller"], paths["Worker"], tmp, args.java_image, upgrade, args.browser,
+                         args.legacy_redis_autobind)
             elif args.upgrade_from:
                 install(release)
             if args.native_worker:

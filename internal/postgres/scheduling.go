@@ -17,6 +17,7 @@ import (
 	"grid.local/grid/internal/workload/nativejob"
 	"grid.local/grid/internal/workload/predefined"
 	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/renderjob"
 	"grid.local/grid/internal/workload/sciencejob"
 	"grid.local/grid/internal/workload/videojob"
 )
@@ -30,13 +31,33 @@ func (q AdaptiveQueue) Acquire(ctx context.Context, offer scheduler.Offer, secon
 	return q.Store.acquire(ctx, offer, seconds, &q.Policy)
 }
 
-func selectWorker(ctx context.Context, tx pgx.Tx, policy scheduler.Policy, job, caller string, l *execution.Lease, task scheduler.Task, batched, pending bool) ([]byte, error) {
+func selectWorker(ctx context.Context, tx pgx.Tx, policy scheduler.Policy, job, caller, kind string, l *execution.Lease, task scheduler.Task, batched, pending bool) ([]byte, error) {
 	adapter, taskID := l.Partition.Adapter, l.TaskID
 	var now time.Time
 
-	if err := tx.QueryRow(ctx, `SELECT clock_timestamp(),
- count(*) FILTER (WHERE state='pending' OR (state='retrying' AND retry_at<=clock_timestamp())),
- coalesce(avg(coalesce(input_bytes,16777216)) FILTER (WHERE id<>$2 AND
+	var dependencies, ordinal int
+	var edgeBytes *int64
+	profiled := l.ProjectSHA256 != "" && adapter != project.Runtime
+	if profiled {
+		// Only price the selected node's direct edges. The controller projects
+		// custom results to at most 14 bytes. Other DAGs fetch verified receipts.
+		if err := tx.QueryRow(ctx, `SELECT clock_timestamp(),coalesce(t.input_ordinal,0),coalesce(cardinality(t.dag_parents),0),
+  CASE WHEN $2='grid.project-parallel.v1' THEN 14*cardinality(t.dag_parents)
+  ELSE (SELECT sum(octet_length(a.structured_result)) FROM tasks parent
+    JOIN task_attempts a ON a.id=parent.attempt_id
+    WHERE parent.job_id=t.job_id AND parent.input_ordinal=ANY(t.dag_parents)) END,
+  (SELECT count(*) FROM tasks s WHERE s.job_id=t.job_id AND cardinality(s.dag_parents)=0
+   AND (s.state='pending' OR s.state='retrying' AND s.retry_at<=statement_timestamp()))
+  FROM tasks t WHERE t.id=$1`, taskID, kind).Scan(&now, &ordinal, &dependencies, &edgeBytes, &task.Remaining); err != nil {
+			return nil, err
+		}
+		if dependencies > 0 && runtimeGraph(kind) && edgeBytes != nil {
+			task.Bytes = float64(*edgeBytes)
+		}
+	} else if err := tx.QueryRow(ctx, `SELECT clock_timestamp(),
+ count(*) FILTER (WHERE (state='pending' OR (state='retrying' AND retry_at<=clock_timestamp()))
+ AND (dag_parents IS NULL OR grid_ready(job_id,dag_parents))),
+ coalesce(avg(coalesce(input_bytes,16777216)) FILTER (WHERE id<>$2 AND (dag_parents IS NULL OR grid_ready(job_id,dag_parents)) AND
  (state='pending' OR (state='retrying' AND retry_at<=clock_timestamp()))),0)::float8,
  coalesce(max(greatest(0,extract(epoch FROM expires_at-clock_timestamp())))
  FILTER (WHERE state IN ('running','leased')),0)::float8 FROM tasks WHERE job_id=$1`, job, taskID).
@@ -87,7 +108,7 @@ func selectWorker(ctx context.Context, tx pgx.Tx, policy scheduler.Policy, job, 
 			&w.Queued, &w.Throughput, &w.Network, &w.Reliability, &supportsOperations, &w.RTT, &w.Overloaded, &w.BusySeconds); err != nil {
 			return nil, err
 		}
-		w.Compatible = adapter == dataset.Name || (adapter == predefined.Name || adapter == project.Runtime || adapter == pythonjob.Name || nativejob.Supports(adapter) || adapter == javajob.Name || adapter == buildjob.Name || adapter == videojob.Name || adapter == sciencejob.Name) && supportsOperations
+		w.Compatible = adapter == dataset.Name || (adapter == predefined.Name || adapter == project.Runtime || adapter == pythonjob.Name || nativejob.Supports(adapter) || adapter == javajob.Name || adapter == buildjob.Name || adapter == videojob.Name || adapter == sciencejob.Name || adapter == renderjob.Name) && supportsOperations
 		w.Slots = min(1, slots)
 		w.CPU = min(w.CPU, cpu)
 		w.RAM = min(w.RAM, ram)
@@ -104,8 +125,8 @@ func selectWorker(ctx context.Context, tx pgx.Tx, policy scheduler.Policy, job, 
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	if l.ProjectSHA256 != "" && adapter != project.Runtime {
-		return selectRuntime(ctx, tx, now, policy, caller, l, task, candidates, pending)
+	if profiled {
+		return selectRuntime(ctx, tx, now, policy, caller, l, task, candidates, pending, kind, dependencies, ordinal)
 	}
 	if pending && policy.Elastic.Enabled {
 		return balancePending(ctx, tx, now, policy, job, caller, l, task, candidates)

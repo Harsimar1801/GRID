@@ -21,6 +21,9 @@ import (
 //go:embed video_runner.py
 var videoRunner string
 
+//go:embed video_segments.py
+var videoSegments string
+
 type Video struct {
 	Cache    *RuntimeCache
 	Approval *videojob.Approval
@@ -38,7 +41,15 @@ type VideoProgress func(context.Context, int) error
 type VideoCommit func(context.Context, []byte, io.Reader) error
 
 func (v *Video) Execute(parent context.Context, fetch func(context.Context, io.Writer) error, progress VideoProgress, commit VideoCommit) (err error) {
+	return v.ExecuteShard(parent, nil, nil, fetch, progress, commit)
+}
+
+func (v *Video) ExecuteShard(parent context.Context, shard *videojob.Shard, dependency func(context.Context, uint32, io.Writer) error,
+	fetch func(context.Context, io.Writer) error, progress VideoProgress, commit VideoCommit) (err error) {
 	a := v.Approval
+	if shard != nil && (!a.Valid() || !a.Distributed || !shard.Valid() || shard.Assembly() && dependency == nil) {
+		return ErrApproval
+	}
 	if !a.Valid() || v.Cache == nil || fetch == nil || progress == nil || commit == nil {
 		return ErrApproval
 	}
@@ -65,7 +76,7 @@ func (v *Video) Execute(parent context.Context, fetch func(context.Context, io.W
 		return ErrLaunch
 	}
 	defer input.Close()
-	dst := &videoWriter{f: input}
+	dst := &videoWriter{f: input, limit: videojob.MaxInput}
 	if err = fetch(ctx, dst); err != nil {
 		return err
 	}
@@ -75,17 +86,41 @@ func (v *Video) Execute(parent context.Context, fetch func(context.Context, io.W
 	if input.Close() != nil {
 		return ErrLaunch
 	}
+	segments := ""
+	if shard != nil && shard.Assembly() {
+		segments = filepath.Join(dir, "segments")
+		if err = os.Mkdir(segments, 0755); err != nil {
+			return ErrLaunch
+		}
+		var total int64
+		for i := range shard.Count {
+			file, err := os.OpenFile(filepath.Join(segments, fmt.Sprintf("segment-%02d.mp4", i)), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644)
+			if err != nil {
+				return ErrLaunch
+			}
+			dst := &videoWriter{f: file, limit: videojob.MaxOutput - total}
+			fetchErr := dependency(ctx, uint32(i), dst)
+			closeErr := file.Close()
+			if fetchErr != nil {
+				return fetchErr
+			}
+			total += dst.n
+			if closeErr != nil || dst.n < 16 || total > videojob.MaxOutput {
+				return videojob.ErrInvalid
+			}
+		}
+	}
 	out, err := os.CreateTemp(dir, "output-*")
 	if err != nil {
 		return ErrLaunch
 	}
 	defer out.Close()
-	raw, err := v.run(ctx, source, out, progress)
+	raw, err := v.run(ctx, source, segments, shard, out, progress)
 	if err != nil {
 		return err
 	}
 	r, err := a.Verify(raw)
-	if err != nil || videojob.VerifyFile(out, r.Size, r.SHA256, r.Name) != nil {
+	if err != nil || !videojob.MatchesShard(r, shard) || videojob.VerifyFile(out, r.Size, r.SHA256, r.Name) != nil {
 		return videojob.ErrInvalid
 	}
 	if err = progress(ctx, 98); err != nil {
@@ -95,12 +130,12 @@ func (v *Video) Execute(parent context.Context, fetch func(context.Context, io.W
 }
 
 type videoWriter struct {
-	f *os.File
-	n int64
+	f        *os.File
+	n, limit int64
 }
 
 func (w *videoWriter) Write(p []byte) (int, error) {
-	if int64(len(p)) > videojob.MaxInput-w.n {
+	if int64(len(p)) > w.limit-w.n {
 		return 0, videojob.ErrInvalid
 	}
 	n, err := w.f.Write(p)
@@ -108,7 +143,7 @@ func (w *videoWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func (v *Video) run(ctx context.Context, source string, out io.Writer, progress VideoProgress) (raw []byte, err error) {
+func (v *Video) run(ctx context.Context, source, segments string, shard *videojob.Shard, out io.Writer, progress VideoProgress) (raw []byte, err error) {
 	a := v.Approval
 	profile, ok := v.Cache.registry.Find(runtimeprofile.FFmpeg)
 	if !ok || profile.ImageID != a.Image {
@@ -159,12 +194,16 @@ func (v *Video) run(ctx context.Context, source string, out io.Writer, progress 
 	if !d.removeProbe(name) {
 		return nil, ErrCleanup
 	}
-	request, _ := json.Marshal(map[string]any{"operation": a.Operation, "name": a.Operation.Filename(), "approval": a.ID()})
+	request, _ := json.Marshal(map[string]any{"operation": a.Operation, "name": a.Operation.Filename(), "approval": a.ID(), "shard": shard})
 	args := append(isolationArgs(name, fmt.Sprintf("%d.%02d", a.CPU/100, a.CPU%100), fmt.Sprintf("%dm", a.RAM), "64"),
 		"--rm", "--workdir=/media-work", "--tmpfs", "/media-work:rw,noexec,nosuid,nodev,size=80m,mode=0700,uid=65532,gid=65532",
-		"--mount", "type=bind,source="+source+",target=/input/source.mp4,readonly",
+		"--mount", "type=bind,source="+source+",target=/input/source.mp4,readonly")
+	if segments != "" {
+		args = append(args, "--mount", "type=bind,source="+segments+",target=/segments,readonly")
+	}
+	args = append(args,
 		"--entrypoint=/usr/bin/env", a.Image, "-i", "PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/tmp", "TMPDIR=/tmp", "OPENBLAS_NUM_THREADS=1",
-		"python3", "-I", "-S", "-B", "-c", monitorRunner+"\n"+videoRunner, string(request))
+		"python3", "-I", "-S", "-B", "-c", monitorRunner+"\n"+videoRunner+"\n"+videoSegments, string(request))
 	if err = d.createIsolated(ctx, args); err != nil {
 		return nil, err
 	}

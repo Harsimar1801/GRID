@@ -7,7 +7,7 @@ import {
   RotateCcw,
 } from "lucide-react";
 import { Cluster } from "./cluster";
-import { version } from "./info";
+import { mode, version } from "./info";
 const features = [
   [
     ShieldCheck,
@@ -40,9 +40,9 @@ export default function Home() {
             <br />a compute cluster.
           </h1>
           <p>
-            GRID distributes workloads across the computers you already own.
-            Connect workers, share CPU power and process datasets on your
-            private network.
+            GRID distributes workloads across the computers you already own. Run
+            datasets, media processing and approved task graphs on your private
+            network.
           </p>
           <div className="buttons">
             <Link prefetch={false} className="btn primary" href="/downloads/">
@@ -55,7 +55,9 @@ export default function Home() {
               >
                 <path d="M0 0h8.4v8.4H0zm9.6 0H18v8.4H9.6zM0 9.6h8.4V18H0zm9.6 0H18V18H9.6z" />
               </svg>
-              Download for Windows
+              {mode === "pending"
+                ? "Windows release details"
+                : "Download for Windows"}
             </Link>
             <Link prefetch={false} className="btn" href="/getting-started/">
               <BookOpen size={18} />

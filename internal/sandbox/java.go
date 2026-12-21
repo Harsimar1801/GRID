@@ -30,6 +30,7 @@ type javaStage struct {
 	Jars    []projectbundle.Jar `json:"jars,omitempty"`
 	Inputs  []string            `json:"inputs,omitempty"`
 	Digest  string              `json:"digest,omitempty"`
+	Task    map[string]string   `json:"task,omitempty"`
 }
 
 func javaName(tag, stage string) string {
@@ -63,7 +64,7 @@ func (p *Java) Execute(ctx context.Context) (raw []byte, err error) {
 	if err != nil {
 		return nil, err
 	}
-	if m.Runtime != runtimeprofile.Java {
+	if m.Runtime != runtimeprofile.Java || !m.Parallel.Matches(a.Parallel) || (a.Parallel != nil) != (len(taskEnvironment(ctx)) > 0) {
 		return nil, ErrApproval
 	}
 	unlock, err := p.Cache.lock()
@@ -130,7 +131,7 @@ func (p *Java) Execute(ctx context.Context) (raw []byte, err error) {
 	if err = os.WriteFile(jar, report.Executable.Data, 0644); err != nil {
 		return nil, ErrLaunch
 	}
-	run := javaStage{Stage: "run", Main: a.MainClass, Heap: a.Heap, Jars: m.Jars, Inputs: m.Inputs, Digest: report.Executable.SHA256}
+	run := javaStage{Stage: "run", Main: a.MainClass, Heap: a.Heap, Jars: m.Jars, Inputs: m.Inputs, Digest: report.Executable.SHA256, Task: taskEnvironment(ctx)}
 	payload, err = d.runBuildStage(ctx, limits, javaName(rec.Tag, run.Stage), archive, jar, false, javajob.Name, run, a.RunSeconds)
 	if err != nil {
 		return nil, err

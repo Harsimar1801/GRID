@@ -45,7 +45,8 @@ with open("/tmp/grid-stdout", "w+b") as stdout, open("/tmp/grid-stderr", "w+b") 
         env={"PATH": "/usr/local/bin:/usr/bin:/bin", "HOME": "/tmp",
              "TMPDIR": "/tmp", "GRID_INPUT": "/input/dataset",
              "GRID_OUTPUT": "/output", "OPENBLAS_NUM_THREADS": "1",
-             "OMP_NUM_THREADS": "1"},
+             "OMP_NUM_THREADS": "1", **{name: os.environ[name] for name in
+                 ("GRID_TASK_ID", "GRID_TASK_PARAMETER", "GRID_TASK_PARENTS") if name in os.environ}},
         )
     stdout.seek(0)
     stderr.seek(0)

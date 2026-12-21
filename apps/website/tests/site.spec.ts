@@ -128,11 +128,13 @@ test("download links and hashes match the reviewed release", async ({
 }) => {
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   await page.goto("/");
-  await page.getByText("Download for Windows").click();
+  await page
+    .getByRole("link", { name: /Windows release details|Download for Windows/ })
+    .click();
   await expect(page).toHaveURL(/downloads\/$/);
   await expect(
     page.getByRole("link", {
-      name: "Find the previous v0.2.0 release on GitHub",
+      name: "Find the published v0.2.5 release on GitHub",
     }),
   ).toHaveAttribute("href", previousRelease);
   for (const role of ["Controller", "Worker"]) {
@@ -173,6 +175,9 @@ test("download links and hashes match the reviewed release", async ({
   } else {
     expect(links).toHaveLength(0);
     await expect(page.getByText(/Public downloads are pending/)).toBeVisible();
+    expect(
+      (await request.get("/files/" + Object.keys(assets)[0])).status(),
+    ).toBe(404);
   }
 });
 

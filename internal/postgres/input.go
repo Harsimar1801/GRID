@@ -29,11 +29,11 @@ func (s Store) ActiveInput(ctx context.Context, task, lease, attempt string, fen
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRow(ctx, `SELECT j.adapter,j.project_sha256,t.input_key,coalesce(j.dataset_id::text,''),t.input_manifest FROM tasks t JOIN jobs j ON j.id=t.job_id JOIN task_attempts a ON a.id=t.attempt_id AND a.task_id=t.id
+		err = tx.QueryRow(ctx, `SELECT j.id,j.application_kind,coalesce(cardinality(t.dag_parents)>0,false),j.adapter,j.project_sha256,CASE WHEN j.application_kind='grid.video-segments.v1' THEN convert_from(j.operation_config,'UTF8')::jsonb->>'input_sha256' ELSE t.input_key END,coalesce(j.dataset_id::text,''),t.input_manifest FROM tasks t JOIN jobs j ON j.id=t.job_id JOIN task_attempts a ON a.id=t.attempt_id AND a.task_id=t.id
  WHERE t.id=$1 AND t.lease_id=$2 AND t.worker_id=$3 AND t.attempt_id=$4 AND t.attempts=$5
  AND t.state='running' AND t.expires_at>clock_timestamp() AND a.ended_at IS NULL AND a.started_at IS NOT NULL
  AND a.ordinal=t.attempts AND a.lease_id=t.lease_id AND a.worker_id=t.worker_id AND a.expires_at=t.expires_at
- AND j.state='running' AND a.owner_session=$6`, task, lease, owner.ID, attempt, fence, session).Scan(&input.Adapter, &input.Approval, &input.Key, &input.DatasetID, &input.Manifest)
+ AND j.state='running' AND a.owner_session=$6`, task, lease, owner.ID, attempt, fence, session).Scan(&input.Job, &input.Application, &input.Join, &input.Adapter, &input.Approval, &input.Key, &input.DatasetID, &input.Manifest)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return execution.ErrStale
 		}

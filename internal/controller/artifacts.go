@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -16,7 +17,9 @@ import (
 	"grid.local/grid/internal/workload/buildjob"
 	"grid.local/grid/internal/workload/javajob"
 	"grid.local/grid/internal/workload/nativejob"
+	"grid.local/grid/internal/workload/paralleljob"
 	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/renderjob"
 	"grid.local/grid/internal/workload/sciencejob"
 	"grid.local/grid/internal/workload/videojob"
 )
@@ -57,7 +60,18 @@ func artifactSources(adapter string, raw, config []byte) ([]artifact.Source, err
 	exit := func(stage nativejob.StageResult) map[string]int {
 		return map[string]int{"exit_status": *stage.Exit}
 	}
+	if _, ok := paralleljob.ParseResult(raw); ok {
+		add("report", "result.json", "parallel-result", raw)
+		return items, nil
+	}
 	switch adapter {
+	case renderjob.Name:
+		r, err := renderjob.ParseResult(raw)
+		if err != nil {
+			return nil, err
+		}
+		output("frames.zip", "rendered-frames", r.Archive)
+		fields["first_frame"], fields["frame_end_exclusive"], fields["sha256"] = r.First, r.End, r.SHA256
 	case sciencejob.Name:
 		if _, err := sciencejob.ParseResult(raw); err != nil {
 			return nil, err
@@ -94,6 +108,11 @@ func artifactSources(adapter string, raw, config []byte) ([]artifact.Source, err
 		fields["build"], fields["profile"] = exit(r.Build), r.Profile
 		fields["approval_sha256"], fields["cache_hit"] = r.Approval, r.CacheHit
 	case javajob.Name, nativejob.C, nativejob.CPP:
+		if unit, err := nativejob.ParseUnit(raw); err == nil && unit.Adapter == adapter {
+			output(unit.Object.Name, "object-file", unit.Object.Data)
+			fields["unit_ordinal"], fields["cache_key"], fields["cache_hit"] = unit.Ordinal, unit.Key, unit.CacheHit
+			break
+		}
 		parse := nativejob.ParseResult
 		binaryKind := "binary"
 		if adapter == javajob.Name {
@@ -153,6 +172,7 @@ func (s *Server) stageArtifacts(ctx context.Context, task, attempt string, items
 			}
 		}
 		if err != nil {
+			slog.Warn("artifact staging failed", "task_id", task, "entry_id", item.ID, "integrity_error", errors.Is(err, artifact.ErrIntegrity))
 			s.abandonArtifacts(ctx, id)
 			return "", err
 		}
@@ -190,6 +210,10 @@ func (s *Server) manifest(ctx context.Context, job, task string) (artifact.Manif
 }
 
 func (s *Server) materializeArtifacts(ctx context.Context, info artifact.Task, task string) (artifact.Manifest, string, error) {
+	// Artifact-only workloads can publish before any dataset import has prepared the bucket.
+	if err := s.Datasets.Objects.Prepare(ctx); err != nil {
+		return artifact.Manifest{}, "", artifact.ErrIntegrity
+	}
 	var items []artifact.Source
 	var err error
 	if info.Result != nil {

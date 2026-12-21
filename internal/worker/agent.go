@@ -55,6 +55,7 @@ type Agent struct {
 	Build            *sandbox.Build
 	Scientific       *sandbox.Scientific
 	Video            *sandbox.Video
+	Render           *sandbox.Render
 	Java             *sandbox.Java
 	StageDir         string
 	// OnRegistered permits a one-shot enrollment client to stop before streaming.

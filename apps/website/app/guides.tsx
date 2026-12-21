@@ -130,8 +130,9 @@ export function Architecture() {
       </p>
       <p>
         The Go worker receives an assignment over authenticated gRPC and runs a
-        restricted Linux container. Experimental projects run as complete tasks
-        on a single worker.
+        restricted Linux container. Approved graphs split work into independent
+        tasks. Dependent tasks wait for committed inputs, and a final task
+        combines the outputs in a fixed order.
       </p>
       <h2>Result integrity and recovery</h2>
       <p>
@@ -225,6 +226,39 @@ export function Workloads() {
             <dd>{text}</dd>
           </div>
         ))}
+      </dl>
+      <h2>Distributed applications</h2>
+      <dl>
+        <div>
+          <dt>Media</dt>
+          <dd>
+            Process image batches and supported MP4 segments. GRID validates the
+            assembled video and can use whole-file processing when a split is
+            unsuitable.
+          </dd>
+        </div>
+        <div>
+          <dt>Native builds and rendering</dt>
+          <dd>
+            Compile approved C/C++ translation units in parallel and link once.
+            Render bounded Blender frame ranges with an approved optional image.
+          </dd>
+        </div>
+        <div>
+          <dt>Scientific computing</dt>
+          <dd>
+            Run matrix blocks, integration sweeps and seeded Monte Carlo shards.
+            Supported simulations can resume from a verified checkpoint.
+          </dd>
+        </div>
+        <div>
+          <dt>Custom project graphs</dt>
+          <dd>
+            Declare tasks and dependencies in an approved Python, Java, C or C++
+            project. Each edge carries one declared integer. Workload Studio
+            shows node progress and the final aggregate.
+          </dd>
+        </div>
       </dl>
       <h2>Try an example</h2>
       <p>
@@ -338,19 +372,20 @@ export function Release() {
           valid.
         </li>
         <li>
-          Experimental approved runtime profiles, execution logs, artifacts and
-          12 example project packages.
+          Approved graphs for media, native compilation, Blender frame ranges,
+          fixed scientific operations and custom projects. The example archive
+          includes 16 project packages.
         </li>
       </ul>
       <h2>Local verification</h2>
       <p>
-        Local checks cover CSV filtering, approved Java execution, result
-        checksums and restart. Tests for private overlay authorization and
-        interruption recovery simulate network conditions. Physical WAN
-        verification remains pending.
+        Same-host workers and real containers verified distributed workloads,
+        checksummed outputs, checkpoint restoration and controller restart.
+        Private overlay authorization used local test fixtures. Physical LAN and
+        WAN verification remain pending.
       </p>
       <p>
-        <a href={previousRelease}>View the published v0.2.0 release</a>
+        <a href={previousRelease}>View the published v0.2.5 release</a>
       </p>
       <h2>Before installing</h2>
       <p>
@@ -441,14 +476,16 @@ export function Limitations() {
       <p>
         Containers share a kernel. Docker and the local account are trusted. Do
         not run hostile programs or expose GRID to the public internet. Windows
-        x64 installers are unsigned. GPU execution is disabled.
+        x64 installers are unsigned. Use CPU runtimes for the preview. Optional
+        CUDA modes still need device verification.
       </p>
       <h2>Parallelism and performance</h2>
       <p>
         GRID partitions supported datasets. Arbitrary programs are not
-        automatically parallelized. Video jobs run on one worker. Performance
-        improvements are workload-dependent. Transfer, startup and aggregation
-        costs can make single-machine execution faster.
+        automatically parallelized. Supported video modes can distribute
+        eligible MP4 inputs. Performance improvements are workload-dependent.
+        Transfer, startup and aggregation costs can make single-machine
+        execution faster.
       </p>
       <h2>Recovery boundaries</h2>
       <p>

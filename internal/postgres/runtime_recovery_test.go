@@ -76,7 +76,7 @@ func legacyBuildAttempt(t *testing.T, s Store, job string, a *buildjob.Approval)
 	if _, err = tx.Exec(ctx, "UPDATE jobs SET state='running' WHERE id=$1", job); err != nil {
 		t.Fatal(err)
 	}
-	r := checkpoint.Report{Started: true}
+	r := checkpoint.Report{}
 	err = tx.QueryRow(ctx, `WITH leased AS (
  UPDATE tasks SET state='leased',worker_id=$2,attempts=1,attempt_id=gen_random_uuid(),
  lease_id=gen_random_uuid(),expires_at=clock_timestamp()+interval '60 seconds'
@@ -87,13 +87,16 @@ func legacyBuildAttempt(t *testing.T, s Store, job string, a *buildjob.Approval)
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Complete the historical start under the same schema as the lease.
+	if _, err = tx.Exec(ctx, "UPDATE tasks SET state='running' WHERE id=$1", r.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = tx.Exec(ctx, "UPDATE task_attempts SET started_at=clock_timestamp() WHERE id=$1", r.AttemptID); err != nil {
+		t.Fatal(err)
+	}
 	if err = tx.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.Record(ctx, r); err != nil {
-		t.Fatal(err)
-	}
-	r.Started = false
 	return r
 }
 
