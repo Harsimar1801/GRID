@@ -28,15 +28,16 @@ func (a *Approval) Allows(id string) bool { return a != nil && a.Placement.Inclu
 
 type Approval struct {
 	runtimeprofile.Placement
-	Worker  string   `json:"worker"`
-	Package string   `json:"package_sha256"`
-	Image   string   `json:"image_id"`
-	Version string   `json:"python_version"`
-	Input   string   `json:"input_sha256"`
-	Args    []string `json:"args"`
-	CPU     int      `json:"cpu_percent"`
-	RAM     int      `json:"ram_mib"`
-	Seconds int      `json:"timeout_seconds"`
+	Worker   string                  `json:"worker"`
+	Package  string                  `json:"package_sha256"`
+	Image    string                  `json:"image_id"`
+	Version  string                  `json:"python_version"`
+	Input    string                  `json:"input_sha256"`
+	Args     []string                `json:"args"`
+	CPU      int                     `json:"cpu_percent"`
+	RAM      int                     `json:"ram_mib"`
+	Seconds  int                     `json:"timeout_seconds"`
+	Parallel *projectbundle.Parallel `json:"parallel,omitempty"`
 }
 
 func (a *Approval) Bytes() []byte {
@@ -64,7 +65,8 @@ func validResources(cpu, ram int) bool {
 func Parse(raw []byte) (*Approval, error) {
 	var a Approval
 	if len(raw) > 4096 || !projectbundle.UniqueJSONFields(raw) || !decode(raw, &a) || !a.Placement.ValidFor(a.Worker) ||
-		!projectbundle.ValidDigest(a.Package) || !projectbundle.ValidDigest(a.Input) ||
+		!projectbundle.ValidDigest(a.Package) || a.Parallel == nil && !projectbundle.ValidDigest(a.Input) ||
+		a.Parallel != nil && (!a.Parallel.Valid() || a.Input != "" || len(a.Args) != 0) ||
 		!runtimeprofile.ValidImageID(a.Image) || !runtimeprofile.ValidVersion(a.Version) ||
 		!validResources(a.CPU, a.RAM) || a.Seconds < 1 || a.Seconds > 300 || a.Args == nil || len(a.Args) > 16 {
 		return nil, ErrInvalid

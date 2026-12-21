@@ -6,6 +6,8 @@ GRID pools CPU time from consenting personal computers. Prototype 1 runs predefi
 
 Prototype 2 adds opt-in private execution for reviewed Python, C/C++, Java, offline builds, FFmpeg and numerical workloads. The controller and each participating owner approve matching invocations and pinned images. General-purpose participation starts disabled. The current review covers local execution. Physical multi-computer verification remains pending for both prototypes. [Release review](docs/PROTOTYPE_2_RELEASE_NOTES.md) · [Security audit](docs/PROTOTYPE_2_SECURITY_AUDIT.md)
 
+Prototype 3 adds bounded task graphs for approved media processing, native compilation, Blender frame rendering, scientific computations and explicit Python, Java and C/C++ project plans. The `v0.3.0-dev` milestone tracks the verified Prototype 3 source. Public installer packaging and release publication are deferred until Prototype 4 is complete. Physical multi-computer testing remains pending. [Release notes](docs/preview/v0.3.0/RELEASE_NOTES.md) · [Installation](docs/preview/v0.3.0/INSTALLATION.md) · [Distributed workload guide](docs/PARALLEL_WORKLOADS.md) · [Security audit](docs/PROTOTYPE_3_SECURITY_AUDIT.md)
+
 | Goal | Start here |
 | --- | --- |
 | Install without a development checkout | [Windows x64 controller and worker installers](docs/WINDOWS_DISTRIBUTION.md) |
@@ -16,7 +18,7 @@ Prototype 2 adds opt-in private execution for reviewed Python, C/C++, Java, offl
 | Use the command line or diagnose a failure | [CLI](docs/CLI.md) · [Troubleshooting](docs/PROTOTYPE_2_TROUBLESHOOTING.md) |
 | Review design and results | [Architecture](docs/ARCHITECTURE.md) · [Benchmark evidence](docs/BENCHMARK_RESULTS.md) · [Project state](docs/PROJECT_STATE.md) |
 
-Agents must follow [AGENTS.md](AGENTS.md). Prototype 3 is a separate [roadmap proposal](docs/PROTOTYPE_3_ROADMAP.md).
+Agents must follow [AGENTS.md](AGENTS.md). See the [Prototype 3 roadmap](docs/PROTOTYPE_3_ROADMAP.md) and [verified implementation state](docs/PROTOTYPE_3_STATE.md).
 
 ## Private Wi-Fi setup on Windows
 

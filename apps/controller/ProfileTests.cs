@@ -26,6 +26,12 @@ internal static class ProfileTests {
             Expect(!Profile.Addresses().ContainsKey("100.64.1.2"));
             Expect(Profile.Project(@"C:\Users\Test User\AppData\Local\GRID-LAN\controller")=="grid-lan-1c42866aafdd9e22");
             Expect(Profile.Inspect(dir)=="");
+            Expect(Profile.RedisEndpoint("127.0.0.1:46379")=="127.0.0.1:46379");
+            foreach(string binding in new[]{"0.0.0.0:46379","[::]:46379","127.0.0.1:0","127.0.0.1:65536","127.0.0.1:5\n"}) {
+                bool invalid=false;
+                try{Profile.RedisEndpoint(binding);}catch(InvalidOperationException){invalid=true;}
+                Expect(invalid);
+            }
             Profile.Create(dir,"127.0.0.1");
             Expect(Profile.Inspect(dir)=="127.0.0.1");
             var files=Directory.GetFiles(dir,"*",SearchOption.AllDirectories);

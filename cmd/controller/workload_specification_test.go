@@ -36,11 +36,24 @@ func TestWorkloadSpecificationAPI(t *testing.T) {
 	}
 	var listing struct {
 		Categories []workload.Category
-		Adapters   []struct{ Enabled bool }
+		Adapters   []struct {
+			Adapter workload.AdapterVersion
+			Enabled bool
+		}
 	}
-	if err := c.request("GET", "/v1/workload-adapters", "", 200, &listing); err != nil || len(listing.Categories) != 7 || len(listing.Adapters) != 10 ||
-		!listing.Adapters[0].Enabled || !listing.Adapters[1].Enabled || listing.Adapters[2].Enabled || listing.Adapters[3].Enabled || listing.Adapters[4].Enabled || listing.Adapters[5].Enabled || listing.Adapters[6].Enabled || listing.Adapters[7].Enabled || listing.Adapters[8].Enabled || listing.Adapters[9].Enabled {
+	if err := c.request("GET", "/v1/workload-adapters", "", 200, &listing); err != nil || len(listing.Categories) != 8 || len(listing.Adapters) != 11 {
 		t.Fatal(listing, err)
+	}
+	seen := make(map[string]bool)
+	for _, d := range listing.Adapters {
+		name := d.Adapter.Name
+		if seen[name] || d.Enabled != (name == "dataset.lines" || name == "dataset.predefined") {
+			t.Fatal("unexpected adapter availability", d)
+		}
+		seen[name] = true
+	}
+	if !seen["grid.render"] || !seen["dataset.lines"] || !seen["dataset.predefined"] {
+		t.Fatal("missing adapter", listing)
 	}
 	for _, category := range workload.Categories()[1:] {
 		invalid := spec

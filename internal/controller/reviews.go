@@ -22,6 +22,7 @@ import (
 	"grid.local/grid/internal/workload/javajob"
 	"grid.local/grid/internal/workload/nativejob"
 	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/renderjob"
 	"grid.local/grid/internal/workload/sciencejob"
 	"grid.local/grid/internal/workload/videojob"
 )
@@ -41,16 +42,17 @@ type grants struct {
 	BuildApproval      *buildjob.Approval
 	ScientificApproval *sciencejob.Approval
 	VideoApproval      *videojob.Approval
+	RenderApproval     *renderjob.Approval
 	ids                map[string]string
 	legacy             []review.Record
 }
 
 func (s *Server) grants(ctx context.Context) grants {
-	g := grants{PythonApproval: s.PythonApproval, JavaApproval: s.JavaApproval, NativeApproval: s.NativeApproval, BuildApproval: s.BuildApproval, ScientificApproval: s.ScientificApproval, VideoApproval: s.VideoApproval}
+	g := grants{PythonApproval: s.PythonApproval, JavaApproval: s.JavaApproval, NativeApproval: s.NativeApproval, BuildApproval: s.BuildApproval, ScientificApproval: s.ScientificApproval, VideoApproval: s.VideoApproval, RenderApproval: s.RenderApproval}
 	if s.Reviews == nil {
 		return g
 	}
-	ids := []string{s.PythonApproval.ID(), s.JavaApproval.ID(), s.NativeApproval.ID(), s.BuildApproval.ID(), s.ScientificApproval.ID(), s.VideoApproval.ID()}
+	ids := []string{s.PythonApproval.ID(), s.JavaApproval.ID(), s.NativeApproval.ID(), s.BuildApproval.ID(), s.ScientificApproval.ID(), s.VideoApproval.ID(), s.RenderApproval.ID()}
 	retired, e := s.Reviews.Retired(ctx, ids)
 	if e != nil {
 		return grants{}
@@ -84,6 +86,9 @@ func (s *Server) grants(ctx context.Context) grants {
 	}
 	if p := g.VideoApproval; p != nil && !keep("video", p.ID(), p.Worker) {
 		g.VideoApproval = nil
+	}
+	if p := g.RenderApproval; p != nil && slices.Contains(retired, p.ID()) {
+		g.RenderApproval = nil
 	}
 	reg := s.registry(ctx)
 	for _, r := range rows {

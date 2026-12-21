@@ -210,6 +210,78 @@ test("studio checks package, entry point and approval and reuses the submission 
   expect(keys).toEqual([keys[0], keys[0]]);
 });
 
+test("approved video can request adaptive distributed execution", async ({
+  page,
+}) => {
+  const video = {
+    ...approval,
+    runtime: "grid.video.v1",
+    ffmpeg_version: "5.1.9",
+    distributed: true,
+    operation: { kind: "resize" },
+  };
+  let submitted = false;
+  await fixture(page, "studio", (path, r) => {
+    if (path === "/v1/workload-adapters")
+      return r.fulfill({
+        headers,
+        json: {
+          specification_version: 1,
+          categories: ["video"],
+          adapters: [
+            {
+              adapter: { name: "grid.video", version: 1 },
+              category: "video",
+              enabled: true,
+              environment: "linux-container",
+              input_kind: "video-sha256",
+              output_kind: "job-artifact",
+            },
+          ],
+        },
+      });
+    if (path === "/v1/runtimes") return r.fulfill({ headers, json: [video] });
+    if (path === "/v1/media")
+      return r.fulfill({
+        headers,
+        status: 201,
+        json: {
+          sha256: input,
+          size_bytes: 127077,
+          status: "stored_for_isolated_validation",
+          metadata: {
+            video_codec: "h264",
+            audio_codec: "aac",
+            width: 320,
+            height: 180,
+            frames: 36,
+          },
+        },
+      });
+    if (path === "/v1/workloads/specifications") {
+      expect(new URL(r.request().url()).searchParams.get("execution")).toBe(
+        "auto",
+      );
+      expect(r.request().postDataJSON().retry).toEqual({
+        max_attempts: 3,
+        side_effect_free: true,
+      });
+      submitted = true;
+      return r.fulfill({ headers, status: 201, json: { job_id: job } });
+    }
+  });
+  await page.getByLabel("Upload approved MP4").setInputFiles({
+    name: "preview.mp4",
+    mimeType: "video/mp4",
+    buffer: Buffer.from("mock media upload"),
+  });
+  await expect(page.getByText(/36 frames/)).toBeVisible();
+  await page.getByLabel("Distribute video when suitable").check();
+  await page.getByRole("button", { name: "Submit workload" }).click();
+  await expect(page).toHaveURL(/\/monitor$/);
+  expect(submitted).toBe(true);
+});
+
 test("signed CSV keeps the approved operation and selected resource floors", async ({
   page,
 }) => {
@@ -306,6 +378,82 @@ test("execution monitor shows stage, samples, ETA, recovery and confirmed cancel
   await expect(
     page.getByText("undefined records", { exact: false }),
   ).toHaveCount(0);
+});
+
+test("video progress labels the segments and uses the assembly artifact", async ({
+  page,
+}) => {
+  const middle = "00000000-0000-0000-0000-000000000114";
+  const assembly = "00000000-0000-0000-0000-000000000115";
+  const manifestPath = "/v1/jobs/" + job + "/tasks/" + assembly + "/artifacts";
+  const manifestReads: string[] = [];
+  await fixture(
+    page,
+    "workloads/" + job,
+    (path, r) => {
+      if (path === "/v1/console/overview")
+        return r.fulfill({
+          headers,
+          json: {
+            id: "fixture",
+            jobs: [
+              {
+                id: job,
+                kind: "grid.video.v1",
+                state: "succeeded",
+                partitions: 3,
+                completed: 3,
+              },
+            ],
+            workers: [],
+            queue: {},
+            moves: [],
+          },
+        });
+      if (path === "/v1/jobs/" + job + "/tasks")
+        return r.fulfill({
+          headers,
+          json: [task, middle, assembly].map((id) => ({
+            id,
+            state: "completed",
+            attempts: 1,
+            video_percent: 100,
+          })),
+        });
+      if (path.endsWith("/artifacts")) {
+        manifestReads.push(path);
+        return r.fulfill({
+          headers,
+          json: {
+            version: 1,
+            job_id: job,
+            task_id: assembly,
+            attempt_id: assembly,
+            expires_at: "2026-12-21T00:00:00Z",
+            artifacts: [
+              {
+                id: "media",
+                name: "video.mp4",
+                kind: "processed-media",
+                size_bytes: 3,
+                sha256: sha,
+              },
+            ],
+          },
+        });
+      }
+    },
+    "succeeded",
+  );
+  await expect(page.getByRole("cell", { name: /Segment 1/ })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /Assembly/ })).toBeVisible();
+  await expect(page.getByText("100%", { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Artifact explorer" }).click();
+  await expect(
+    page.getByRole("button", { name: "Download video.mp4" }),
+  ).toBeVisible();
+  expect(manifestReads.length).toBeGreaterThan(0);
+  expect(new Set(manifestReads)).toEqual(new Set([manifestPath]));
 });
 
 test("artifact explorer refuses corrupt bytes and expired authorization", async ({
@@ -445,6 +593,230 @@ test("Studio binds a Java request to the verified ZIP and can withdraw it", asyn
   expect(pending).toBe(false);
 });
 
+test("studio submits approved frame ranges and keeps execution modes distinct", async ({
+  page,
+}) => {
+  const attempts: string[] = [];
+  const second = "00000000-0000-0000-0000-000000000114";
+  const sink = "00000000-0000-0000-0000-000000000115";
+  let resultTask = "";
+  await fixture(page, "studio", (path, r) => {
+    if (path === "/v1/console/overview")
+      return r.fulfill({
+        headers,
+        json: {
+          id: "fixture",
+          jobs: [
+            {
+              id: job,
+              kind: "grid.render.v1",
+              state: "succeeded",
+              partitions: 3,
+              completed: 3,
+              min_cpu: 100,
+              min_ram_mib: 1024,
+            },
+          ],
+          workers: [],
+          queue: {},
+          moves: [],
+        },
+      });
+    if (path === "/v1/jobs/" + job + "/tasks")
+      return r.fulfill({
+        headers,
+        json: [task, second, sink].map((id) => ({
+          id,
+          state: "completed",
+          attempts: 1,
+        })),
+      });
+    if (path.startsWith("/v1/tasks/") && path.endsWith("/result")) {
+      resultTask = path.split("/")[3];
+      return r.fulfill({ headers, json: { sha256: sha } });
+    }
+    if (path === "/v1/workload-adapters")
+      return r.fulfill({
+        headers,
+        json: {
+          specification_version: 1,
+          categories: ["render"],
+          adapters: [
+            {
+              adapter: { name: "grid.render", version: 1 },
+              category: "render",
+              enabled: true,
+              input_kind: "render-scene",
+              output_kind: "job-artifact",
+              environment: "linux-container",
+            },
+          ],
+        },
+      });
+    if (path === "/v1/runtimes")
+      return r.fulfill({
+        headers,
+        json: [
+          {
+            runtime: "grid.render.v1",
+            image: approval.image,
+            project_sha256: sha,
+            blender_version: "3.4.1",
+            operation: "grid-turntable.v1",
+            cpu_percent: 100,
+            ram_mib: 1024,
+            frames: 4,
+            frames_per_task: 2,
+            distributed: true,
+          },
+        ],
+      });
+    if (path === "/v1/workloads/specifications") {
+      const req = r.request();
+      const mode = new URL(req.url()).searchParams.get("execution");
+      const body = req.postDataJSON();
+      expect(body.inputs).toEqual([{ kind: "render-scene", ref: sha }]);
+      expect(body.permissions).toEqual({
+        network: false,
+        host_filesystem: false,
+      });
+      expect(body.retry.max_attempts).toBe(mode === "parallel" ? 3 : 1);
+      attempts.push(req.headers()["idempotency-key"]);
+      return mode === "parallel"
+        ? r.fulfill({ headers, status: 201, json: { job_id: job } })
+        : r.fulfill({
+            headers,
+            status: 503,
+            json: { error: { message: "Try again" } },
+          });
+    }
+  });
+  await page.getByLabel("Workload category").selectOption("render");
+  await expect(page.getByText("4 total · 2 per task")).toBeVisible();
+  const submit = page.getByRole("button", { name: "Submit workload" });
+  await submit.click();
+  await expect(page.getByText("Try again")).toBeVisible();
+  await page.getByLabel("Render frame ranges across workers").check();
+  await submit.click();
+  await expect(page).toHaveURL(new RegExp(job + "/monitor$"));
+  expect(attempts).toHaveLength(2);
+  expect(new Set(attempts).size).toBe(2);
+  await page.getByLabel("Execution task").selectOption(sink);
+  await page.getByRole("button", { name: "Partitions" }).click();
+  await expect(page.getByRole("cell", { name: /Frame range 2/ })).toBeVisible();
+  await expect(page.getByRole("cell", { name: /Frame archive/ })).toBeVisible();
+  const downloaded = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download result" }).click();
+  await downloaded;
+  expect(resultTask).toBe(sink);
+});
+
+test("Phase 66 submits a Python project graph and displays its aggregate", async ({
+  page,
+}) => {
+  let submitted = false;
+  await fixture(page, "studio", (path, r) => {
+    if (path === "/v1/workload-adapters")
+      return r.fulfill({
+        headers,
+        json: {
+          specification_version: 1,
+          categories: ["python"],
+          adapters: [
+            {
+              adapter: { name: "grid.python", version: 1 },
+              category: "python",
+              enabled: true,
+              input_kind: "managed-dataset",
+              output_kind: "job-artifact",
+              environment: "linux-container",
+            },
+          ],
+        },
+      });
+    if (path === "/v1/runtimes")
+      return r.fulfill({
+        headers,
+        json: [
+          {
+            ...approval,
+            task_graph: {
+              aggregation: "sum",
+              tasks: [
+                { id: "left", max_attempts: 2 },
+                { id: "right", max_attempts: 2 },
+              ],
+            },
+          },
+        ],
+      });
+    if (path === "/v1/console/overview")
+      return r.fulfill({
+        headers,
+        json: {
+          id: "fixture",
+          workers: [],
+          queue: {},
+          moves: [],
+          jobs: [
+            {
+              id: job,
+              kind: "grid.python.v1",
+              state: "succeeded",
+              partitions: 3,
+              completed: 3,
+              min_cpu: 50,
+              min_ram_mib: 256,
+            },
+          ],
+        },
+      });
+    if (path === "/v1/jobs/" + job + "/tasks")
+      return r.fulfill({
+        headers,
+        json: [task, "worker-task-2", "aggregate-task"].map((id) => ({
+          id,
+          state: "completed",
+          attempts: 1,
+        })),
+      });
+    if (path.endsWith("/application"))
+      return r.fulfill({
+        headers,
+        json: {
+          kind: "grid.project-parallel.v1",
+          tasks: [
+            { ordinal: 0, name: "left" },
+            { ordinal: 1, name: "right" },
+            { ordinal: 2 },
+          ],
+          result: { aggregation: "sum", sum: 25 },
+        },
+      });
+    if (path === "/v1/workloads/specifications") {
+      expect(new URL(r.request().url()).searchParams.get("execution")).toBe(
+        "parallel",
+      );
+      expect(r.request().postDataJSON().inputs).toEqual([
+        { kind: "project-package", ref: bundle },
+      ]);
+      submitted = true;
+      return r.fulfill({ headers, status: 201, json: { job_id: job } });
+    }
+  });
+  await expect(page.getByLabel("Input dataset")).toHaveCount(0);
+  await page.getByText("Approved task graph").click();
+  await expect(page.getByText("right · 2 attempts")).toBeVisible();
+  await page.getByRole("button", { name: "Submit workload" }).click();
+  await expect(page.getByText("Aggregated result")).toBeVisible();
+  await expect(
+    page.locator("pre").filter({ hasText: '"sum": 25' }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Partitions" }).click();
+  await expect(page.getByRole("cell", { name: /left/ })).toBeVisible();
+  expect(submitted).toBe(true);
+});
+
 test("registry pins an unconfigured runtime only after explicit confirmation", async ({
   page,
 }) => {
@@ -470,3 +842,95 @@ test("registry pins an unconfigured runtime only after explicit confirmation", a
     .poll(() => posted)
     .toEqual({ kind: "java", image_id: approval.image });
 });
+
+for (const scenario of [
+  {
+    category: "c-cpp",
+    adapter: "grid.cpp",
+    checkbox: "Compile translation units across workers",
+    kind: "project-package",
+    ref: bundle,
+    output: "job-artifact",
+    metadata: {
+      package_sha256: bundle,
+      compiler: "gcc",
+      compiler_version: "12.2.0",
+      units: ["main.cpp", "part.cpp"],
+      distributed: true,
+    },
+  },
+  {
+    category: "scientific",
+    adapter: "grid.scientific",
+    checkbox: "Distribute numerical computations",
+    kind: "scientific-config",
+    ref: sha,
+    output: "scientific-result",
+    metadata: {
+      operation: "multiply",
+      science_shards: 4,
+      runtime_version: "2.3.5+scipy1.16.3",
+    },
+  },
+]) {
+  test(`Phase 68 Studio submits approved ${scenario.category} graphs`, async ({
+    page,
+  }) => {
+    await fixture(page, "studio", (path, route) => {
+      if (path === "/v1/workload-adapters")
+        return route.fulfill({
+          headers,
+          json: {
+            specification_version: 1,
+            categories: [scenario.category],
+            adapters: [
+              {
+                adapter: { name: scenario.adapter, version: 1 },
+                category: scenario.category,
+                input_kind: scenario.kind,
+                output_kind: scenario.output,
+                environment: "linux-container",
+                enabled: true,
+              },
+            ],
+          },
+        });
+      if (path === "/v1/runtimes")
+        return route.fulfill({
+          headers,
+          json: [
+            {
+              runtime: scenario.adapter + ".v1",
+              project_sha256: sha,
+              image: approval.image,
+              cpu_percent: 50,
+              ram_mib: 512,
+              ...scenario.metadata,
+            },
+          ],
+        });
+      if (path === "/v1/workloads/specifications")
+        return route.fulfill({ headers, status: 201, json: { job_id: job } });
+    });
+    await page.getByLabel("Workload category").selectOption(scenario.category);
+    await page.getByLabel(scenario.checkbox).check();
+    const submission = page.waitForRequest(
+      (request) =>
+        new URL(request.url()).pathname === "/v1/workloads/specifications" &&
+        request.method() === "POST",
+    );
+    await page.getByRole("button", { name: "Submit workload" }).click();
+    const request = await submission;
+    expect(new URL(request.url()).searchParams.get("execution")).toBe(
+      "parallel",
+    );
+    expect(request.postDataJSON()).toMatchObject({
+      category: scenario.category,
+      runtime: { project_sha256: sha },
+      inputs: [{ kind: scenario.kind, ref: scenario.ref }],
+      outputs: [{ kind: scenario.output }],
+      permissions: { host_filesystem: false, network: false },
+    });
+    await expect(page).toHaveURL(/\/monitor$/);
+  });
+}

@@ -36,13 +36,29 @@ type buildLimits struct {
 }
 
 type nativeStage struct {
-	Stage   string   `json:"stage"`
-	Command []string `json:"command,omitempty"`
-	Inputs  []string `json:"inputs,omitempty"`
-	Digest  string   `json:"digest,omitempty"`
+	Stage   string            `json:"stage"`
+	Command []string          `json:"command,omitempty"`
+	Inputs  []string          `json:"inputs,omitempty"`
+	Digest  string            `json:"digest,omitempty"`
+	Objects int               `json:"objects,omitempty"`
+	Task    map[string]string `json:"task,omitempty"`
 }
 
-func (p *Native) Execute(ctx context.Context) (raw []byte, err error) {
+func (p *Native) Execute(ctx context.Context) ([]byte, error) {
+	return p.execute(ctx, nil, nil)
+}
+
+type GraphPosition struct{ Index, Count int }
+type DependencyReader func(context.Context, int) ([]byte, error)
+
+func (p *Native) ExecuteGraph(ctx context.Context, index, count int, read DependencyReader) ([]byte, error) {
+	if !p.Approval.Valid() || count < 2 || count != len(p.Approval.Units) || index < 0 || index > count || index == count && read == nil {
+		return nil, ErrApproval
+	}
+	return p.execute(ctx, &GraphPosition{index, count}, read)
+}
+
+func (p *Native) execute(ctx context.Context, node *GraphPosition, read DependencyReader) (raw []byte, err error) {
 	a := p.Approval
 	if p.Cache == nil || a == nil || !a.Valid() || p.Bundle == "" {
 		return nil, ErrApproval
@@ -67,6 +83,9 @@ func (p *Native) Execute(ctx context.Context) (raw []byte, err error) {
 	manifest, err := stageProjectBundle(p.Bundle, archivePath, a.Package)
 	if err != nil {
 		return nil, err
+	}
+	if !manifest.Parallel.Matches(a.Parallel) || (a.Parallel != nil) != (len(taskEnvironment(ctx)) > 0) {
+		return nil, ErrApproval
 	}
 	command, err := a.BuildCommand(manifest)
 	if err != nil {
@@ -117,7 +136,21 @@ func (p *Native) Execute(ctx context.Context) (raw []byte, err error) {
 	}
 
 	build := nativeStage{Stage: "compile", Command: command}
-	payload, err := d.runBuildStage(ctx, buildLimits{a.Image, a.CPU, a.RAM}, nativeName(rec.Tag, build.Stage), archivePath, "", true, a.Adapter, build, a.BuildSeconds)
+	artifactPath := ""
+	if node != nil {
+		if !a.UnitsMatch(manifest) {
+			return nil, ErrApproval
+		}
+		prefix := command[: len(command)-len(manifest.Sources) : len(command)-len(manifest.Sources)]
+		if node.Index < node.Count {
+			return p.compileUnit(ctx, d, rec, archivePath, prefix, node.Index)
+		}
+		build, artifactPath, err = p.linkInputs(ctx, dir, prefix, *node, read)
+		if err != nil {
+			return nil, err
+		}
+	}
+	payload, err := d.runBuildStage(ctx, buildLimits{a.Image, a.CPU, a.RAM}, nativeName(rec.Tag, "compile"), archivePath, artifactPath, true, a.Adapter, build, a.BuildSeconds)
 	if err != nil {
 		return nil, err
 	}
@@ -128,6 +161,9 @@ func (p *Native) Execute(ctx context.Context) (raw []byte, err error) {
 	stageExit(ctx, "compile", *report.Compile.Exit)
 	report.Compile.Stdout = safeLog(report.Compile.Stdout)
 	report.Compile.Stderr = safeLog(report.Compile.Stderr)
+	if node != nil && *report.Compile.Exit != 0 {
+		return nil, nativejob.ErrInvalid
+	}
 	if report.Executable == nil || !a.Run {
 		return json.Marshal(report)
 	}
@@ -135,7 +171,7 @@ func (p *Native) Execute(ctx context.Context) (raw []byte, err error) {
 	if err = os.WriteFile(exe, report.Executable.Data, 0644); err != nil {
 		return nil, ErrLaunch
 	}
-	run := nativeStage{Stage: "run", Inputs: manifest.Inputs, Digest: report.Executable.SHA256}
+	run := nativeStage{Stage: "run", Inputs: manifest.Inputs, Digest: report.Executable.SHA256, Task: taskEnvironment(ctx)}
 	payload, err = d.runBuildStage(ctx, buildLimits{a.Image, a.CPU, a.RAM}, nativeName(rec.Tag, run.Stage), archivePath, exe, true, a.Adapter, run, a.RunSeconds)
 	if err != nil {
 		return nil, err
@@ -151,6 +187,9 @@ func (p *Native) Execute(ctx context.Context) (raw []byte, err error) {
 		return nil, ErrLaunch
 	}
 	stageExit(ctx, "run", *ran.Run.Exit)
+	if node != nil && *ran.Run.Exit != 0 {
+		return nil, nativejob.ErrInvalid
+	}
 	ran.Run.Stdout = safeLog(ran.Run.Stdout)
 	ran.Run.Stderr = safeLog(ran.Run.Stderr)
 	report.Run, report.Artifacts = &ran.Run, ran.Artifacts
@@ -232,7 +271,7 @@ func (d runtimeDocker) runBuildStage(parent context.Context, limits buildLimits,
 	phase := "compile"
 	if adapter == buildjob.Name {
 		phase = "build"
-	} else if artifact != "" {
+	} else if request, ok := stage.(nativeStage); artifact != "" && (!ok || request.Stage == "run") {
 		phase = "run"
 	}
 	if err = enterRuntimeStage(ctx, phase); err != nil {

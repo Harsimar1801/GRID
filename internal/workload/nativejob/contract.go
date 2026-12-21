@@ -34,19 +34,21 @@ func (a *Approval) Allows(id string) bool { return a != nil && a.Placement.Inclu
 
 type Approval struct {
 	runtimeprofile.Placement
-	Adapter      string              `json:"adapter"`
-	Worker       string              `json:"worker"`
-	Package      string              `json:"package_sha256"`
-	Compiler     runtimeprofile.Kind `json:"compiler"`
-	Image        string              `json:"image_id"`
-	Version      string              `json:"compiler_version"`
-	Standard     string              `json:"standard"`
-	Flags        []string            `json:"flags"`
-	Run          bool                `json:"run"`
-	CPU          int                 `json:"cpu_percent"`
-	RAM          int                 `json:"ram_mib"`
-	BuildSeconds int                 `json:"compile_timeout_seconds"`
-	RunSeconds   int                 `json:"run_timeout_seconds"`
+	Adapter      string                  `json:"adapter"`
+	Worker       string                  `json:"worker"`
+	Package      string                  `json:"package_sha256"`
+	Compiler     runtimeprofile.Kind     `json:"compiler"`
+	Image        string                  `json:"image_id"`
+	Version      string                  `json:"compiler_version"`
+	Standard     string                  `json:"standard"`
+	Flags        []string                `json:"flags"`
+	Run          bool                    `json:"run"`
+	CPU          int                     `json:"cpu_percent"`
+	RAM          int                     `json:"ram_mib"`
+	BuildSeconds int                     `json:"compile_timeout_seconds"`
+	RunSeconds   int                     `json:"run_timeout_seconds"`
+	Units        []string                `json:"units,omitempty"`
+	Parallel     *projectbundle.Parallel `json:"parallel,omitempty"`
 }
 
 func (a *Approval) Bytes() []byte { raw, _ := json.Marshal(a); return raw }
@@ -103,7 +105,28 @@ func (a *Approval) Valid() bool {
 			return false
 		}
 	}
+	if a.Parallel != nil && (!a.Parallel.Valid() || !a.Run || len(a.Units) != 0) {
+		return false
+	}
+	if len(a.Units) > 0 {
+		if len(a.Units) < 2 || len(a.Units) > 16 || !runtimeprofile.SupportedArch(a.Architecture) {
+			return false
+		}
+		for i, unit := range a.Units {
+			if !validSource(a.Adapter, unit) || i > 0 && a.Units[i-1] >= unit {
+				return false
+			}
+		}
+	}
 	return true
+}
+
+func validSource(adapter, source string) bool {
+	if !fs.ValidPath(source) || len(source) > 192 {
+		return false
+	}
+	ext := path.Ext(source)
+	return adapter == C && ext == ".c" || adapter == CPP && (ext == ".cpp" || ext == ".cc" || ext == ".cxx")
 }
 
 func Parse(raw []byte) (*Approval, error) {
@@ -150,8 +173,7 @@ func (a *Approval) BuildCommand(m projectbundle.Manifest) ([]string, error) {
 		if !fs.ValidPath(source) {
 			return nil, ErrInvalid
 		}
-		ext := path.Ext(source)
-		if a.Adapter == C && ext != ".c" || a.Adapter == CPP && ext != ".cpp" && ext != ".cc" && ext != ".cxx" {
+		if !validSource(a.Adapter, source) {
 			return nil, ErrInvalid
 		}
 		args = append(args, "/project/"+source)

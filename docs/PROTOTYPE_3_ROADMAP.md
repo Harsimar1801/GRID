@@ -1,6 +1,6 @@
 # GRID Prototype 3 roadmap
 
-**Proposed scope.** Coordinate a distributed application composed of explicitly approved, isolated components on consenting private workers. Begin design after Prototype 2's release gates have owners and evidence. [Prototype boundaries](ROADMAP.md) · [Prototype 2 release review](PROTOTYPE_2_RELEASE_NOTES.md)
+**In development.** The [first implementation](PROTOTYPE_3_STATE.md) coordinates a bounded graph of approved dataset operations on consenting workers. The broader milestones below remain design and verification goals. [Prototype boundaries](ROADMAP.md) · [Prototype 2 release review](PROTOTYPE_2_RELEASE_NOTES.md)
 
 | Milestone | Design and exit evidence |
 | --- | --- |

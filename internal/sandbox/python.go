@@ -57,7 +57,7 @@ func (p *Python) Execute(ctx context.Context, stage Stage) (result []byte, err e
 	}
 	zipPath := filepath.Join(dir, "project.zip")
 	manifest, err := stageProjectBundle(p.Bundle, zipPath, a.Package)
-	if err != nil || manifest.Runtime != runtimeprofile.Python {
+	if err != nil || manifest.Runtime != runtimeprofile.Python || !manifest.Parallel.Matches(a.Parallel) || (a.Parallel != nil) != (len(taskEnvironment(ctx)) > 0) {
 		return nil, ErrApproval
 	}
 	unlock, err := p.Cache.lock()
@@ -131,7 +131,7 @@ func (p *Python) Execute(ctx context.Context, stage Stage) (result []byte, err e
 		return nil, ErrLaunch
 	}
 	n, hash, err := projectbundle.Stage(io.Discard, input)
-	if err != nil || n > pythonjob.MaxInput || hash != a.Input {
+	if err != nil || n > pythonjob.MaxInput || a.Parallel == nil && hash != a.Input || a.Parallel != nil && n != 0 {
 		return nil, ErrApproval
 	}
 	if err = input.Close(); err != nil {
@@ -142,8 +142,13 @@ func (p *Python) Execute(ctx context.Context, stage Stage) (result []byte, err e
 		"--tmpfs", "/project:rw,noexec,nosuid,nodev,size=64m,mode=0700,uid=65532,gid=65532",
 		"--mount", "type=bind,source="+zipPath+",target=/input/project.zip,readonly",
 		"--mount", "type=bind,source="+inputPath+",target=/input/dataset,readonly",
-		"--entrypoint=/usr/bin/env", a.Image, "-i", "PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/tmp", "TMPDIR=/tmp",
-		"python3", "-I", "-S", "-B", "-c", monitorRunner+"\n"+pythonRunner, manifest.EntryPoint)
+		"--entrypoint=/usr/bin/env", a.Image, "-i", "PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/tmp", "TMPDIR=/tmp")
+	for _, name := range []string{"GRID_TASK_ID", "GRID_TASK_PARAMETER", "GRID_TASK_PARENTS"} {
+		if value, ok := taskEnvironment(ctx)[name]; ok {
+			args = append(args, name+"="+value)
+		}
+	}
+	args = append(args, "python3", "-I", "-S", "-B", "-c", monitorRunner+"\n"+pythonRunner, manifest.EntryPoint)
 	args = append(args, a.Args...)
 	if err = ctx.Err(); err != nil {
 		return nil, err

@@ -144,7 +144,7 @@ func TestScientificDocker(t *testing.T) {
 }
 
 func TestScientificIsolation(t *testing.T) {
-	args := scientificArgs("test", &sciencejob.Approval{CPU: 10, RAM: 512})
+	args := scientificArgs("test", &sciencejob.Approval{CPU: 10, RAM: 512}, "")
 	for _, v := range []string{"--cpus=0.10", "--memory=512m", "--memory-swap=512m", "--pids-limit=1", "--network=none", "--read-only", "--cap-drop=ALL", "--user=65532:65532", "OPENBLAS_NUM_THREADS=1", "OMP_THREAD_LIMIT=1", "MKL_NUM_THREADS=1", "--pull=never", "-I", "-i"} {
 		if !slices.Contains(args, v) {
 			t.Error("missing", v)

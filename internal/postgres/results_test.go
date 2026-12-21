@@ -68,7 +68,13 @@ func TestUpgradeCompletedResults(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	apply("009_result_integrity.sql")
+	// Exercise the original receipt backfill and carry the same completed
+	// rows forward to the schema used by the current result reader.
+	for _, f := range files {
+		if f.Name() >= "009" {
+			apply(f.Name())
+		}
+	}
 	for range 2 {
 		cfg, stream, err := (Store{db}).OperationResults(ctx, job)
 		if err != nil {

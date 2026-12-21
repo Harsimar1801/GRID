@@ -1,4 +1,4 @@
-// Package videojob defines owner-approved single-worker CPU video operations.
+// Package videojob defines owner-approved CPU video operations.
 package videojob
 
 import (
@@ -91,21 +91,22 @@ func (a *Approval) Allows(id string) bool { return a != nil && a.Placement.Inclu
 
 type Approval struct {
 	runtimeprofile.Placement
-	Worker    string    `json:"worker"`
-	Input     string    `json:"input_sha256"`
-	Image     string    `json:"image_id"`
-	Version   string    `json:"ffmpeg_version"`
-	Operation Operation `json:"operation"`
-	CPU       int       `json:"cpu_percent"`
-	RAM       int       `json:"ram_mib"`
-	Seconds   int       `json:"timeout_seconds"`
+	Worker      string    `json:"worker"`
+	Input       string    `json:"input_sha256"`
+	Image       string    `json:"image_id"`
+	Version     string    `json:"ffmpeg_version"`
+	Operation   Operation `json:"operation"`
+	Distributed bool      `json:"distributed,omitempty"`
+	CPU         int       `json:"cpu_percent"`
+	RAM         int       `json:"ram_mib"`
+	Seconds     int       `json:"timeout_seconds"`
 }
 
 func (a *Approval) Valid() bool {
 	if a == nil || !a.Placement.ValidFor(a.Worker) {
 		return false
 	}
-	return a != nil && workerID.MatchString(a.Worker) && projectbundle.ValidDigest(a.Input) && runtimeprofile.ValidImageID(a.Image) && runtimeprofile.ValidVersion(a.Version) && a.Operation.Valid() &&
+	return a != nil && workerID.MatchString(a.Worker) && projectbundle.ValidDigest(a.Input) && runtimeprofile.ValidImageID(a.Image) && runtimeprofile.ValidVersion(a.Version) && a.Operation.Valid() && (!a.Distributed || a.Operation.Kind == Resize || a.Operation.Kind == Compress) &&
 		(a.CPU == 10 || a.CPU == 50 || a.CPU == 100) && a.RAM >= 512 && a.RAM <= 4096 && a.RAM&(a.RAM-1) == 0 && a.Seconds >= 1 && a.Seconds <= 1800
 }
 func (a *Approval) Bytes() []byte { b, _ := json.Marshal(a); return b }
@@ -157,6 +158,7 @@ type Result struct {
 	Height     int       `json:"height"`
 	Frames     int       `json:"frames"`
 	Audio      bool      `json:"has_audio"`
+	Segment    *Segment  `json:"segment,omitempty"`
 }
 
 func ParseResult(raw []byte) (Result, error) {
@@ -176,11 +178,14 @@ func ParseResult(raw []byte) (Result, error) {
 		o.Kind == Frames && (r.Frames != o.Count || r.Audio) {
 		return Result{}, ErrInvalid
 	}
+	if r.Segment != nil && (!r.Segment.Valid(r.Frames) || o.Kind != Resize && o.Kind != Compress || !r.Segment.Assembly() && r.Audio) {
+		return Result{}, ErrInvalid
+	}
 	return r, nil
 }
 func (a *Approval) Verify(raw []byte) (Result, error) {
 	r, err := ParseResult(raw)
-	if err != nil || !a.Valid() || a.ID() != r.Approval || r.Operation != a.Operation {
+	if err != nil || !a.Valid() || a.ID() != r.Approval || r.Operation != a.Operation || r.Segment != nil && !a.Distributed {
 		return Result{}, ErrInvalid
 	}
 	return r, nil

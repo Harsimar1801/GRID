@@ -25,6 +25,8 @@ type Options struct {
 	MaxRecords        int64 `json:"max_records"`
 	Header            bool  `json:"header"`
 	CheckpointRecords int64 `json:"checkpoint_records,omitempty"`
+	AdaptiveImages    bool  `json:"adaptive_images,omitempty"`
+	ImageBatchLimit   int64 `json:"image_batch_limit,omitempty"`
 }
 
 type Span struct {
@@ -85,7 +87,7 @@ func (Engine) Plan(ctx context.Context, src workload.Source, d ingest.Dataset, o
 	if err := ctx.Err(); err != nil {
 		return Manifest{}, err
 	}
-	if opts.CheckpointRecords < 0 || opts.CheckpointRecords > 10000 || opts.TargetBytes < 1 || opts.MaxRecords < 0 || opts.Header && d.Format != "csv" {
+	if opts.CheckpointRecords < 0 || opts.CheckpointRecords > 10000 || opts.TargetBytes < 1 || opts.MaxRecords < 0 || opts.Header && d.Format != "csv" || opts.AdaptiveImages && (d.Format != "images" || opts.CheckpointRecords != 1 || opts.MaxRecords < 1 || opts.MaxRecords > 4) {
 		return Manifest{}, ingest.ErrInvalid
 	}
 	switch d.Format {
@@ -138,6 +140,11 @@ func (b *builder) readFile(ctx context.Context, src workload.Source, f ingest.Fi
 		if f.Size == 0 {
 			return ingest.ErrInvalid
 		}
+		if b.manifest.Options.AdaptiveImages && b.current.Records > 0 && b.current.Size+f.Size > max(b.manifest.Options.TargetBytes, f.Size) {
+			if err := b.finish(); err != nil {
+				return err
+			}
+		}
 		if err = b.begin(f.ID, 0); err != nil {
 			return err
 		}
@@ -179,7 +186,7 @@ func (b *builder) begin(file string, offset int64) error {
 	}
 	// Only record a cut when another logical record actually starts.
 	// Trailing blank CSV lines remain in the final batch.
-	if o.CheckpointRecords > 0 && b.manifest.Format != "images" && b.current.Records > 0 &&
+	if o.CheckpointRecords > 0 && (b.manifest.Format != "images" || o.AdaptiveImages) && b.current.Records > 0 &&
 		b.current.Records%o.CheckpointRecords == 0 {
 		if len(b.current.BatchEnds) >= 63 {
 			return ErrTooMany

@@ -53,7 +53,14 @@ func TestMonitorExistingJobUpgrade(t *testing.T) {
 	db := s.Pool
 	var err error
 	a := recoveryBuild()
-	job, e := s.SubmitBuild(ctx, a, execution.Policy{})
+	// Seed a build under the historical schema. Modern submission also
+	// persists the graph fields added in migration 034.
+	var job string
+	e := db.QueryRow(ctx, `INSERT INTO jobs(adapter,operation_config,project_sha256,min_cpu,min_ram_mib,max_attempts)
+ VALUES('grid.build.v1',$1,$2,$3,$4,1) RETURNING id`, a.Bytes(), a.ID(), a.CPU, a.RAM).Scan(&job)
+	if e == nil {
+		_, e = db.Exec(ctx, "INSERT INTO tasks(job_id,input_key,input_bytes) VALUES($1,$2,0)", job, a.Package)
+	}
 	if e != nil {
 		t.Fatal(e)
 	}

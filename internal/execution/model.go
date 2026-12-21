@@ -8,6 +8,7 @@ import (
 
 	"grid.local/grid/internal/checkpoint"
 	"grid.local/grid/internal/workload"
+	"grid.local/grid/internal/workload/videojob"
 )
 
 var (
@@ -58,7 +59,11 @@ func CanTransition(from, to State, task bool) bool {
 	return false
 }
 
+type NodePosition struct{ Ordinal, Sources int }
+
 type Lease struct {
+	ApplicationNode       *NodePosition
+	VideoShard            *videojob.Shard
 	Simulation            *checkpoint.Simulation
 	ProjectSHA256         string
 	TaskID, ID, AttemptID string

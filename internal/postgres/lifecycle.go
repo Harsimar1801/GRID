@@ -63,6 +63,16 @@ func (s Store) CancelTask(ctx context.Context, id string) error {
 		if _, err := tx.Exec(ctx, `UPDATE tasks SET state='cancelled',worker_id=NULL,lease_id=NULL,expires_at=NULL,retry_at=NULL WHERE id=$1`, id); err != nil {
 			return err
 		}
+		// Descendants cannot be live until this node commits. Leave
+		// unrelated branches free to finish, as for independent tasks.
+		if _, err := tx.Exec(ctx, `WITH RECURSIVE blocked(ord) AS (
+ SELECT input_ordinal FROM tasks WHERE id=$1 AND dag_parents IS NOT NULL
+ UNION SELECT t.input_ordinal FROM tasks t JOIN blocked b ON b.ord=ANY(t.dag_parents)
+ WHERE t.job_id=$2)
+ UPDATE tasks SET state='cancelled' WHERE job_id=$2 AND state='pending'
+ AND input_ordinal IN (SELECT ord FROM blocked)`, id, job); err != nil {
+			return err
+		}
 		return rollup(ctx, tx, job)
 	})
 }
@@ -70,7 +80,7 @@ func (s Store) CancelTask(ctx context.Context, id string) error {
 const taskFields = `SELECT CASE WHEN j.project_sha256<>'' AND j.adapter<>'grid.cpu.v1' THEN
  (SELECT jsonb_agg(jsonb_build_object('attempt',x.ordinal,'stage',s.stage,'at',s.entered_at) ORDER BY x.ordinal,s.position)
  FROM task_attempts x JOIN runtime_stages s ON s.attempt_id=x.id WHERE x.task_id=t.id) END,
- CASE WHEN j.adapter='grid.video.v1' AND t.state='completed' THEN 100 WHEN t.state='running' THEN a.video_percent END,a.scheduling_decision,t.attempt_id,t.retry_at,j.priority,` + attemptLimit + `,j.retry_seconds,
+ CASE WHEN j.adapter='grid.video.v1' AND t.state='completed' THEN 100 WHEN t.state='running' THEN a.video_percent END,a.scheduling_decision,t.attempt_id,t.retry_at,j.priority,least(t.node_attempts,` + attemptLimit + `),j.retry_seconds,
  t.id,t.job_id,t.state,t.attempts,t.worker_id,t.expires_at,t.result FROM tasks t JOIN jobs j ON j.id=t.job_id
  LEFT JOIN task_attempts a ON a.id=t.attempt_id `
 

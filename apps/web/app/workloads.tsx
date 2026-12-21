@@ -390,6 +390,7 @@ export function Details({
   view?: string;
 }) {
   const [chosen, select] = useState("");
+  const [logTaskID, selectLogTask] = useState("");
   const t = useRead<Task[]>(
     c.token ? "/v1/jobs/" + job + "/tasks" : "",
     c.token,
@@ -407,6 +408,29 @@ export function Details({
     5000,
   );
   const j = c.jobs.find((x) => x.id === job);
+  const canShowComputeGraph =
+    !!j &&
+    j.partitions > 1 &&
+    [
+      "grid.c.v1",
+      "grid.cpp.v1",
+      "grid.java.v1",
+      "grid.python.v1",
+      "grid.scientific.v1",
+    ].includes(j.kind || "");
+  const g = useRead<{
+    kind: string;
+    tasks: {
+      ordinal: number;
+      name?: string;
+      waiting_for_dependencies: boolean;
+    }[];
+    result?: { values?: number[]; sum?: number };
+  }>(
+    c.token && canShowComputeGraph ? "/v1/jobs/" + job + "/application" : "",
+    c.token,
+    c.revision,
+  );
   if (!j)
     return (
       <section className="panel">
@@ -420,6 +444,34 @@ export function Details({
   const tasks = t.data || [],
     eta = e.data;
   const journal = a.data;
+  // Runtime graph submissions store the final task last.
+  const outputTask = tasks[tasks.length - 1];
+  const segmentedVideo = j.kind === "grid.video.v1" && tasks.length > 1;
+  const splitBuild =
+    ["grid.c.v1", "grid.cpp.v1"].includes(j.kind || "") && tasks.length > 1;
+  const splitRender = j.kind === "grid.render.v1" && tasks.length > 1;
+  const computeGraph =
+    g.data?.kind === "grid.science-shards.v1" ||
+    g.data?.kind === "grid.project-parallel.v1";
+  const runtimeGraph =
+    segmentedVideo || splitBuild || splitRender || computeGraph;
+  const logTask = tasks.find((task) => task.id === logTaskID) || tasks[0];
+  function taskLabel(index: number) {
+    if (computeGraph)
+      return index === tasks.length - 1
+        ? "Aggregate"
+        : g.data?.tasks[index]?.name || "Compute task " + (index + 1);
+    if (splitBuild)
+      return index === tasks.length - 1
+        ? "Link"
+        : "Compile unit " + (index + 1);
+    if (splitRender)
+      return index === tasks.length - 1
+        ? "Frame archive"
+        : "Frame range " + (index + 1);
+    if (!segmentedVideo) return "Partition " + (index + 1);
+    return index === tasks.length - 1 ? "Assembly" : "Segment " + (index + 1);
+  }
   const remote = j.kind?.startsWith("grid.") && j.kind !== "grid.cpu.v1";
   const tab =
     chosen ||
@@ -481,11 +533,11 @@ export function Details({
                 </a>
               </div>
             )}
-            {j.state === "succeeded" && c.token && (!remote || tasks[0]) && (
+            {j.state === "succeeded" && c.token && (!remote || outputTask) && (
               <DownloadButton
                 c={c}
                 job={j}
-                task={remote ? tasks[0].id : undefined}
+                task={remote ? outputTask?.id : undefined}
               />
             )}
           </div>
@@ -513,6 +565,12 @@ export function Details({
               <small>Checkpointed {bytes(eta?.checkpoint_bytes)}</small>
             </div>
           </div>
+          {computeGraph && g.data?.result && (
+            <details open>
+              <summary>Aggregated result</summary>
+              <pre>{JSON.stringify(g.data.result, null, 2)}</pre>
+            </details>
+          )}
           {j.kind && (
             <KeyValue
               items={[
@@ -565,8 +623,7 @@ export function Details({
                       key={x.id}
                       className={x.state}
                       title={
-                        "Partition " +
-                        (i + 1) +
+                        taskLabel(i) +
                         " · " +
                         x.state +
                         " " +
@@ -579,7 +636,13 @@ export function Details({
                   <table>
                     <thead>
                       <tr>
-                        <th>Partition</th>
+                        <th>
+                          {segmentedVideo
+                            ? "Video task"
+                            : runtimeGraph
+                              ? "Task"
+                              : "Partition"}
+                        </th>
                         <th>Status</th>
                         <th>Last worker</th>
                         <th>Attempts</th>
@@ -590,10 +653,18 @@ export function Details({
                       {tasks.map((x, i) => (
                         <tr key={x.id}>
                           <td>
-                            {i + 1} <code>{id(x.id)}</code>
+                            {runtimeGraph ? taskLabel(i) : i + 1}{" "}
+                            <code>{id(x.id)}</code>
                           </td>
                           <td>
                             <Badge state={x.state} />
+                            {computeGraph &&
+                              g.data?.tasks[i]?.waiting_for_dependencies && (
+                                <small> Waiting for dependencies</small>
+                              )}
+                            {x.video_percent != null && (
+                              <small> {x.video_percent}%</small>
+                            )}
                           </td>
                           <td>
                             {x.worker_id ||
@@ -613,28 +684,43 @@ export function Details({
             ) : tab === "Artifact explorer" ? (
               !["succeeded", "failed", "cancelled"].includes(j.state) ? (
                 <Empty>Artifacts are available after the attempt ends.</Empty>
-              ) : tasks[0] ? (
+              ) : outputTask ? (
                 <Artifacts
-                  key={tasks[0].id}
+                  key={outputTask.id}
                   c={c}
                   job={job}
-                  task={tasks[0].id}
+                  task={outputTask.id}
                 />
               ) : (
                 <Empty error={!!t.error} loading={!t.data && !t.error}>
                   {t.error || (t.data ? "No task found." : "Reading tasks…")}
                 </Empty>
               )
-            ) : tab === "Execution logs" && remote && !tasks[0] ? (
+            ) : tab === "Execution logs" && remote && !logTask ? (
               <Empty error={!!t.error} loading={!t.data && !t.error}>
                 {t.error || (t.data ? "No task found." : "Reading tasks…")}
               </Empty>
-            ) : tab === "Execution logs" && remote && tasks[0] ? (
+            ) : tab === "Execution logs" && remote && logTask ? (
               <div className="padded">
+                {(splitBuild || splitRender || computeGraph) && (
+                  <label>
+                    Execution task
+                    <select
+                      value={logTask.id}
+                      onChange={(event) => selectLogTask(event.target.value)}
+                    >
+                      {tasks.map((task, index) => (
+                        <option key={task.id} value={task.id}>
+                          {taskLabel(index)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
                 <RuntimeLog
-                  key={job + tasks[0].id}
+                  key={job + logTask.id}
                   job={job}
-                  task={tasks[0].id}
+                  task={logTask.id}
                   token={c.token}
                 />
               </div>

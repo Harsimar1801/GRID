@@ -84,7 +84,7 @@ func run(ctx context.Context, c config.Config, migrateOnly bool, started func(en
 	background, stop := context.WithCancel(ctx)
 	defer stop()
 	wake := func() { notify.Publish(background, cache) }
-	srv := &controller.Server{Reviews: store, Project: c.Project, PythonApproval: c.PythonApproval, NativeApproval: c.NativeApproval, JavaApproval: c.JavaApproval, BuildApproval: c.BuildApproval, VideoApproval: c.VideoApproval, ScientificApproval: c.ScientificApproval, RuntimeProfiles: c.RuntimeProfiles, Jobs: store, Adapter: dataset.Lines{}, Scheduler: scheduler.Scheduler{Queue: store, LeaseSeconds: c.LeaseSeconds}, Wake: wake}
+	srv := &controller.Server{Reviews: store, Project: c.Project, PythonApproval: c.PythonApproval, NativeApproval: c.NativeApproval, JavaApproval: c.JavaApproval, BuildApproval: c.BuildApproval, VideoApproval: c.VideoApproval, RenderApproval: c.RenderApproval, ScientificApproval: c.ScientificApproval, RuntimeProfiles: c.RuntimeProfiles, Jobs: store, Adapter: dataset.Lines{}, Scheduler: scheduler.Scheduler{Queue: store, LeaseSeconds: c.LeaseSeconds}, Wake: wake}
 	if c.Scheduling.Strategy != "" {
 		if !c.Scheduling.Valid() {
 			return errors.New("invalid scheduling policy")

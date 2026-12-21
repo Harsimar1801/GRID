@@ -137,6 +137,7 @@ func (s *Server) HTTP(token string, serving func() bool) http.Handler {
 		result(w, workers, err)
 	})
 	ops.HandleFunc("/v1/jobs", s.jobs)
+	ops.HandleFunc("/v1/jobs/{id}/application", s.applicationStatus)
 	ops.HandleFunc("/v1/jobs/{id}/workload", s.jobSpecification)
 	ops.HandleFunc("/v1/workload-adapters", s.workloadAdapters)
 	ops.HandleFunc("/v1/approval-requests", s.approvalRequests)
@@ -148,6 +149,7 @@ func (s *Server) HTTP(token string, serving func() bool) http.Handler {
 		ops.HandleFunc("/v1/datasets/{id}", s.dataset)
 		ops.HandleFunc("/v1/datasets/{id}/files/{file}", s.datasetFile)
 		ops.HandleFunc("/v1/datasets/{id}/partitions", s.partitions)
+		ops.HandleFunc("/v1/datasets/{id}/applications", s.submitApplication)
 		ops.HandleFunc("/v1/datasets/{id}/jobs", s.submitOperation)
 	}
 	// Aggregations can hold a database reader and a large temporary file.
@@ -314,7 +316,7 @@ func (s *Server) HTTP(token string, serving func() bool) http.Handler {
 			(r.Method == "GET" && (strings.HasPrefix(r.URL.Path, "/v1/tasks/") || strings.HasPrefix(r.URL.Path, "/v1/jobs/")) && (strings.Contains(r.URL.Path, "/artifacts/") || strings.HasSuffix(r.URL.Path, "/artifacts"))) ||
 			(r.Method == "GET" && strings.HasPrefix(r.URL.Path, "/v1/project-packages/")) ||
 			(r.Method == "POST" && (r.URL.Path == "/v1/datasets" || r.URL.Path == "/v1/workloads" || r.URL.Path == "/v1/workloads/specifications")) ||
-			(strings.HasPrefix(r.URL.Path, "/v1/datasets/") && (strings.Contains(r.URL.Path, "/files/") || strings.HasSuffix(r.URL.Path, "/partitions") || strings.HasSuffix(r.URL.Path, "/jobs") || r.Method == "DELETE")) {
+			(strings.HasPrefix(r.URL.Path, "/v1/datasets/") && (strings.Contains(r.URL.Path, "/files/") || strings.HasSuffix(r.URL.Path, "/partitions") || strings.HasSuffix(r.URL.Path, "/jobs") || strings.HasSuffix(r.URL.Path, "/applications") || r.Method == "DELETE")) {
 			timeout = ingest.TransferTimeout
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), timeout)

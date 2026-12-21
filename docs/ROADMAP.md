@@ -1,6 +1,6 @@
 # GRID roadmap
 
-Prototype 1 remains the default. Prototype 2 is under [private lab release review](PROTOTYPE_2_RELEASE_NOTES.md). Physical verification remains pending for both prototypes. [Prototype 3](PROTOTYPE_3_ROADMAP.md) and Prototype 4 are proposals.
+Prototype 1 remains the default. Prototype 2 is under [private lab release review](PROTOTYPE_2_RELEASE_NOTES.md). Physical verification remains pending for both prototypes. [Prototype 3](PROTOTYPE_3_ROADMAP.md) is in development with [bounded application graphs](PROTOTYPE_3_STATE.md). Prototype 4 remains a proposal.
 
 | Stage | Permitted capability | Gate to completion |
 | --- | --- | --- |

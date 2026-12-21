@@ -16,7 +16,7 @@ import (
 
 const ReportInterval = time.Minute
 const FreshFor = 3 * time.Minute
-const MaxProfiles = 11
+const MaxProfiles = 12
 const MaxBytes = 64 << 30
 
 type Kind string
@@ -27,6 +27,7 @@ const (
 	Clang      Kind = "clang"
 	Java       Kind = "java"
 	FFmpeg     Kind = "ffmpeg"
+	Blender    Kind = "blender"
 	Scientific Kind = "scientific"
 	CMake      Kind = "cmake"
 	Maven      Kind = "maven"
@@ -37,7 +38,7 @@ const (
 
 func (k Kind) Valid() bool {
 	switch k {
-	case Python, GCC, Clang, Java, FFmpeg, Scientific:
+	case Python, GCC, Clang, Java, FFmpeg, Scientific, Blender:
 		return true
 	default:
 		return k.Build()
@@ -59,11 +60,22 @@ type Profile struct {
 	ImageID string `json:"image_id"`
 }
 
-var digest = regexp.MustCompile(`^sha256:[a-f0-9]{64}$`)
 var version = regexp.MustCompile(`^[0-9][a-zA-Z0-9.+_~-]{0,63}$`)
 
-func ValidImageID(id string) bool { return digest.MatchString(id) }
-func ValidVersion(v string) bool  { return version.MatchString(v) }
+// This fixed-width check runs twice per eligible runtime candidate.
+func ValidImageID(id string) bool {
+	if len(id) != 71 || !strings.HasPrefix(id, "sha256:") {
+		return false
+	}
+	for i := 7; i < len(id); i++ {
+		c := id[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+func ValidVersion(v string) bool { return version.MatchString(v) }
 
 type Registry struct{ profiles []Profile }
 
@@ -150,7 +162,7 @@ func (c Capability) Valid() bool {
 	}
 	if c.ReadyApproval != "" {
 		if c.Status != Ready || !SupportedArch(c.Architecture) || !ValidImageID("sha256:"+c.ReadyApproval) || c.ProjectBytes < 0 || c.ProjectBytes > 16<<20 ||
-			c.DependencyCount > 512 || c.BuildCached && !c.Kind.Build() || (c.ProjectBytes == 0) != (c.Kind == FFmpeg || c.Kind == Scientific) ||
+			c.DependencyCount > 512 || c.BuildCached && !c.Kind.Build() || (c.ProjectBytes == 0) != (c.Kind == FFmpeg || c.Kind == Scientific || c.Kind == Blender) ||
 			(c.DependencyCount > 0 && c.Kind != Python && c.Kind != Java) {
 			return false
 		}

@@ -157,12 +157,14 @@ internal sealed class Manager : Form {
         if(busy||engine!=null||!Yes("Start the local services and GRID at "+host+":55051?\nDatabase migrations run automatically. Back up existing data before upgrading."))return;
         busy=true;UpdateButtons();note.Text="Starting dependencies and checking service health…";
         try{
-            await Task.Run(()=>{
+            string redis=await Task.Run(()=>{
                 if(Profile.Inspect(Profile.Home)!=host||!Profile.Available(host))throw new InvalidOperationException("Reconnect to the saved network.");
                 Profile.CheckDocker();
                 Profile.Compose("up -d --wait --wait-timeout 310 --pull never --no-build");
+                return Profile.RedisEndpoint(Profile.Compose("port redis 6379"));
             });
             using(var p=Profile.Child(Path.Combine(Profile.App,"controller.exe"),"--desktop",Profile.Home)){
+                p.StartInfo.EnvironmentVariables["GRID_REDIS_ADDR"]=redis;
                 p.Start();engine=p;p.BeginErrorReadLine();
                 note.Text="Starting controller and dashboard…";
                 string line;

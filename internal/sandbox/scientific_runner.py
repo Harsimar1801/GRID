@@ -17,7 +17,8 @@ def pi_hits(seed, samples, request):
     for start in range(request.get("completed", 0), samples, 65536):
         grid_usage()
         end = min(samples, start + 65536)
-        z = np.arange(2 * start + 1, 2 * end + 1, dtype=np.uint64)
+        offset = request.get("offset", 0)
+        z = np.arange(2 * (offset + start) + 1, 2 * (offset + end) + 1, dtype=np.uint64)
         z *= np.uint64(0x9E3779B97F4A7C15)
         z += np.uint64(seed)
         z = (z ^ (z >> 30)) * np.uint64(0xBF58476D1CE4E5B9)
@@ -31,6 +32,14 @@ def pi_hits(seed, samples, request):
 
 
 def calculate(kind, p, request):
+    if kind == "multiply" and request.get("device") == "cuda":
+        import cupy as cp
+        if cp.cuda.runtime.getDeviceCount() != 1:
+            raise ValueError()
+        cp.get_default_memory_pool().set_limit(size=64 * 1024**2)
+        left = cp.asarray(p["left"], dtype=cp.float64)
+        right = cp.asarray(p["right"], dtype=cp.float64)
+        return cp.asnumpy(left @ right).ravel().tolist()
     if kind == "multiply":
         left = np.asarray(p["left"], dtype=np.float64)
         right = np.asarray(p["right"], dtype=np.float64)
@@ -81,7 +90,7 @@ def main():
         raise ValueError()
     (kind, params), = request["operation"].items()
     values = calculate(kind, params, request)
-    if len(os.listdir("/proc/self/task")) != 1:
+    if request.get("device") != "cuda" and len(os.listdir("/proc/self/task")) != 1:
         raise ValueError()
     result = {"adapter": "grid.scientific.v1", "operation": kind,
               "approval_sha256": request["approval"], "values": values}

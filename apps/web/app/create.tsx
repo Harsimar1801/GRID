@@ -360,13 +360,19 @@ export function Create({
     const data = new FormData(e.currentTarget);
     error("");
     try {
+      const batchImages =
+        !summary && format === "images" && data.get("batch_images") === "on";
       const config = {
         ...(summary
           ? { runtime: "grid.cpu.v1", project_sha256: summary }
           : {
               operation: configure(kind, data),
-              max_records: Number(data.get("records")),
-              checkpoint_records: Number(data.get("checkpoint")),
+              ...(batchImages
+                ? { partition_profile: "adaptive-images" }
+                : {
+                    max_records: Number(data.get("records")),
+                    checkpoint_records: Number(data.get("checkpoint")),
+                  }),
             }),
         policy: {
           priority: Number(data.get("priority")),
@@ -665,6 +671,12 @@ export function Create({
               />
               <small>0–100. Higher priority runs first.</small>
             </label>
+            {!summary && format === "images" && (
+              <label>
+                <input type="checkbox" name="batch_images" />
+                Use adaptive batches for small image resizes
+              </label>
+            )}
             {problem && <p role="alert">{problem}</p>}
             {c.token ? (
               <button className="primary" type="submit">

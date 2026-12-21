@@ -14,9 +14,19 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	pb "grid.local/grid/gen/grid/v1"
+	"grid.local/grid/internal/application"
+	"grid.local/grid/internal/artifact"
 	"grid.local/grid/internal/ingest"
 	"grid.local/grid/internal/partition"
+	"grid.local/grid/internal/projectbundle"
+	"grid.local/grid/internal/transport"
 	"grid.local/grid/internal/workload/dataset"
+	"grid.local/grid/internal/workload/javajob"
+	"grid.local/grid/internal/workload/nativejob"
+	"grid.local/grid/internal/workload/paralleljob"
+	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/renderjob"
+	"grid.local/grid/internal/workload/sciencejob"
 	"grid.local/grid/internal/workload/videojob"
 )
 
@@ -30,7 +40,7 @@ func (s *Server) FetchInput(r *pb.FetchInputRequest, stream grpc.ServerStreaming
 	if err != nil {
 		return failure(err)
 	}
-	if s.Datasets == nil {
+	if s.Datasets == nil && r.ApplicationDependency == nil {
 		return status.Error(codes.Unavailable, "configure controller object storage")
 	}
 	unavailable := status.Error(codes.Unavailable, "input unavailable")
@@ -77,7 +87,18 @@ func (s *Server) FetchInput(r *pb.FetchInputRequest, stream grpc.ServerStreaming
 		}
 		return written, nil
 	})
-	if input.Adapter == videojob.Name {
+	if r.VideoSegment != nil && (input.Application != videojob.GraphKind || !input.Join || r.GetVideoSegment() >= videojob.MaxSegments) {
+		return status.Error(codes.PermissionDenied, "not an authorized video dependency")
+	}
+	if r.ApplicationDependency != nil {
+		err = s.streamRuntimeDependency(ctx, input, r.TaskId, int(r.GetApplicationDependency()), r.VideoSegment != nil, writer)
+	} else if input.Join && input.Adapter != videojob.Name {
+		var in application.Input
+		if json.Unmarshal(input.Manifest, &in) != nil || !in.Valid(input.Key) {
+			return unavailable
+		}
+		_, err = writer.Write(in.Content)
+	} else if input.Adapter == videojob.Name {
 		p := s.grants(ctx).VideoApproval
 		if !p.Valid() || !approvedVideoWorker(ctx, p) || input.Approval != p.ID() || input.Key != p.Input {
 			return status.Error(codes.PermissionDenied, "video outside approval")
@@ -87,7 +108,11 @@ func (s *Server) FetchInput(r *pb.FetchInputRequest, stream grpc.ServerStreaming
 			return unavailable
 		}
 		defer s.staging.Add(-1)
-		err = s.readVideo(ctx, videoSource+input.Key, input.Key, "video.mp4", 0, writer)
+		if r.VideoSegment == nil {
+			err = s.readVideo(ctx, videoSource+input.Key, input.Key, "video.mp4", 0, writer)
+		} else {
+			err = s.streamVideoDependency(ctx, input, r.TaskId, int(r.GetVideoSegment()), writer)
+		}
 	} else if input.DatasetID != "" {
 		var part partition.Part
 		source, ok := s.Datasets.Objects.(partition.RangeSource)
@@ -130,7 +155,7 @@ func (s *Server) FetchInput(r *pb.FetchInputRequest, stream grpc.ServerStreaming
 			return err
 		}
 		// A suffix time cannot price a whole partition.
-		if r.GetOffset() != 0 {
+		if r.GetOffset() != 0 || r.VideoSegment != nil || r.ApplicationDependency != nil {
 			return nil
 		}
 	}
@@ -138,6 +163,88 @@ func (s *Server) FetchInput(r *pb.FetchInputRequest, stream grpc.ServerStreaming
 		slog.Debug("scheduler transfer sample unavailable", "task_id", r.TaskId)
 	}
 	return nil
+}
+
+func (s *Server) streamRuntimeDependency(ctx context.Context, input partition.Input, task string, index int, video bool, dst io.Writer) error {
+	worker, ok := transport.Worker(ctx)
+	g := s.grants(ctx)
+	authorized := false
+	var plan *projectbundle.Parallel
+	if ok && input.Join && !video && index >= 0 && index < 16 && transport.PrivateWorker(ctx, worker.ID) {
+		switch input.Application {
+		case nativejob.GraphKind:
+			a := g.NativeApproval
+			authorized = a.Valid() && a.ID() == input.Approval && a.Allows(worker.ID)
+		case sciencejob.GraphKind:
+			a := g.ScientificApproval
+			authorized = a.Valid() && a.ID() == input.Approval && a.Allows(worker.ID)
+		case paralleljob.GraphKind:
+			switch input.Adapter {
+			case pythonjob.Name:
+				a := g.PythonApproval
+				authorized = a != nil && a.Parallel.Valid() && a.ID() == input.Approval && a.Allows(worker.ID)
+				if authorized {
+					plan = a.Parallel
+				}
+			case javajob.Name:
+				a := g.JavaApproval
+				authorized = a.Valid() && a.Parallel.Valid() && a.ID() == input.Approval && a.Allows(worker.ID)
+				if authorized {
+					plan = a.Parallel
+				}
+			case nativejob.C, nativejob.CPP:
+				a := g.NativeApproval
+				authorized = a.Valid() && a.Parallel.Valid() && a.ID() == input.Approval && a.Allows(worker.ID) && a.Adapter == input.Adapter
+				if authorized {
+					plan = a.Parallel
+				}
+			}
+		case renderjob.GraphKind:
+			a := g.RenderApproval
+			authorized = a.Valid() && a.ID() == input.Approval && a.Allows(worker.ID)
+		}
+	}
+	if !authorized {
+		return status.Error(codes.PermissionDenied, "not an approved application dependency")
+	}
+	raw, err := s.Jobs.RuntimeDependency(ctx, input.Job, task, index)
+	if err != nil {
+		return failure(err)
+	}
+	if input.Application == paralleljob.GraphKind {
+		// Only the declared integer crosses this edge. Keep diagnostics, other
+		// artifacts and compiled programs in the original fenced receipt.
+		raw, err = paralleljob.Project(plan, index, input.Adapter, raw)
+		if err != nil {
+			return status.Error(codes.DataLoss, "invalid application output")
+		}
+	}
+	_, err = dst.Write(raw)
+	return err
+}
+
+func (s *Server) streamVideoDependency(ctx context.Context, input partition.Input, task string, ordinal int, dst io.Writer) error {
+	parent, receipt, err := s.Jobs.VideoDependency(ctx, input.Job, task, ordinal)
+	if err != nil {
+		return failure(err)
+	}
+	manifest, id, err := s.Jobs.ArtifactManifest(ctx, input.Job, parent)
+	if err != nil {
+		return status.Error(codes.DataLoss, "video dependency unavailable")
+	}
+	expected := mediaEntry(receipt)
+	for _, entry := range manifest.Entries {
+		if entry == expected {
+			f, err := artifact.Verify(ctx, s.Datasets.Objects, artifact.Key(id, entry.ID), entry)
+			if err != nil {
+				return status.Error(codes.DataLoss, "video dependency integrity failure")
+			}
+			defer artifact.Close(f)
+			_, err = io.Copy(dst, f)
+			return err
+		}
+	}
+	return status.Error(codes.DataLoss, "video dependency manifest mismatch")
 }
 
 // The object server can return the wrong range or corrupt bytes. A hash

@@ -39,10 +39,10 @@ func (s Store) Record(ctx context.Context, r checkpoint.Report) error {
 			return err
 		}
 		var config, manifest []byte
-		var adapter string
+		var adapter, applicationKind string
 		var batched bool
 		var size, records int64
-		if err = tx.QueryRow(ctx, `SELECT operation_config,adapter FROM jobs WHERE id=$1 FOR NO KEY UPDATE`, job).Scan(&config, &adapter); err != nil {
+		if err = tx.QueryRow(ctx, `SELECT operation_config,adapter,application_kind FROM jobs WHERE id=$1 FOR NO KEY UPDATE`, job).Scan(&config, &adapter, &applicationKind); err != nil {
 			return err
 		}
 
@@ -78,7 +78,11 @@ func (s Store) Record(ctx context.Context, r checkpoint.Report) error {
 				if adapter != sciencejob.Name || r.Stage != "" {
 					return execution.ErrStale
 				}
-				err = saveSimulation(ctx, tx, config, r)
+				a, parseErr := scienceNodeApproval(ctx, tx, job, r.TaskID, applicationKind, config)
+				if parseErr != nil || a == nil {
+					return execution.ErrStale
+				}
+				err = saveSimulation(ctx, tx, a, r)
 			} else {
 				err = enterStage(ctx, tx, adapter, r)
 			}
@@ -120,26 +124,28 @@ func (s Store) Record(ctx context.Context, r checkpoint.Report) error {
 				return execution.ErrStale
 			}
 			if r.Structured != nil && adapter == sciencejob.Name {
-				p, err := sciencejob.Parse(config)
+				p, err := scienceNodeApproval(ctx, tx, job, r.TaskID, applicationKind, config)
 				if !started || r.Checkpoint || err != nil {
 					return execution.ErrStale
 				}
-				result, err := p.Verify(r.Structured)
-				if err != nil {
-					return execution.ErrStale
-				}
-				if p.Checkpointable() {
-					prev, err := simulationCursor(ctx, tx, p, r)
+				if p != nil {
+					result, err := p.Verify(r.Structured)
 					if err != nil {
-						return err
-					}
-					if prev.Samples > 0 && !p.ValidTail(prev, result.Values[1]) {
 						return execution.ErrStale
+					}
+					if p.Operation.MonteCarlo != nil {
+						prev, err := simulationCursor(ctx, tx, p, r)
+						if err != nil {
+							return err
+						}
+						if prev.Samples > 0 && !p.ValidTail(prev, result.Values[1]) || prev.Samples == 0 && !p.VerifyHits(result.Values[1]) {
+							return execution.ErrStale
+						}
 					}
 				}
 			} else if r.Structured != nil && adapter == videojob.Name {
 				p, err := videojob.Parse(config)
-				if !started || r.Checkpoint || err != nil {
+				if !started || r.Checkpoint || err != nil || applicationKind == videojob.GraphKind && r.ArtifactBatch == "" {
 					return execution.ErrStale
 				}
 				if _, err = p.Verify(r.Structured); err != nil {
@@ -153,8 +159,12 @@ func (s Store) Record(ctx context.Context, r checkpoint.Report) error {
 				if result, err := p.Verify(r.Structured); err != nil || r.Checkpoint && result.Artifact == nil {
 					return execution.ErrStale
 				}
-			} else if r.Structured != nil && adapter == javajob.Name {
+			} else if r.Structured != nil && adapter == javajob.Name && !runtimeGraph(applicationKind) {
 				if _, err := javajob.ParseResult(r.Structured); !started || r.Checkpoint || err != nil {
+					return execution.ErrStale
+				}
+			} else if r.Structured != nil && runtimeGraph(applicationKind) {
+				if !started || r.Checkpoint {
 					return execution.ErrStale
 				}
 			} else if r.Structured != nil && nativejob.Supports(adapter) {
@@ -214,15 +224,15 @@ func resolve(ctx context.Context, tx pgx.Tx, job string, r checkpoint.Report, ex
 	// Both whole reports and the final cumulative batch cross this boundary.
 	// The locked parent serializes the first CSV header against sibling commits.
 	if r.Structured != nil {
-		if err := validateReceipt(ctx, tx, job, r.Structured); err != nil {
+		if err := validateReceipt(ctx, tx, job, r.TaskID, r.Structured); err != nil {
 			return err
 		}
 	}
 	var state execution.State
 	err := tx.QueryRow(ctx, `UPDATE tasks t SET
  state=CASE WHEN $3::bigint IS NOT NULL THEN 'checkpointed'::task_state
-   WHEN $4 AND t.attempts<`+attemptLimit+` THEN 'retrying'::task_state ELSE 'failed'::task_state END,
- retry_at=CASE WHEN $3 IS NULL AND $4 AND t.attempts<`+attemptLimit+`
+   WHEN $4 AND t.attempts<least(t.node_attempts,`+attemptLimit+`) THEN 'retrying'::task_state ELSE 'failed'::task_state END,
+ retry_at=CASE WHEN $3 IS NULL AND $4 AND t.attempts<least(t.node_attempts,`+attemptLimit+`)
    THEN clock_timestamp()+make_interval(secs=>least(3600,j.retry_seconds*(1<<(t.attempts-1)))) END,
  result=$3,worker_id=NULL,lease_id=NULL,expires_at=NULL
  FROM jobs j WHERE j.id=t.job_id AND j.state='running' AND t.id=$1 AND t.lease_id=$2

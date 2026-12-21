@@ -66,6 +66,10 @@ message FetchInputRequest {
   uint32 fencing_token = 4;
   // Presence requests positioned chunks and a terminal SHA-256 receipt.
   optional uint64 offset = 5;
+  // Only an active video assembly may request a predecessor ordinal.
+  optional uint32 video_segment = 6;
+  // A bounded committed object or frame-range receipt for the running join.
+  optional uint32 application_dependency = 7;
 }
 message FetchInputResponse {
   bytes data = 1;
@@ -233,6 +237,16 @@ message Assignment {
   uint32 fencing_token = 10;
   string project_sha256 = 11;
   SimulationCheckpoint simulation = 12;
+  VideoShard video_shard = 13;
+  ApplicationNode application_node = 14;
+}
+message ApplicationNode {
+  uint32 ordinal = 1;
+  uint32 sources = 2;
+}
+message VideoShard {
+  uint32 index = 1;
+  uint32 count = 2;
 }
 message SimulationCheckpoint {
   uint32 version = 1;

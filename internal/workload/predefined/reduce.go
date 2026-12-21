@@ -164,8 +164,14 @@ func aggregate(ctx context.Context, c Config, parts Stream, dst io.Writer, envel
 					return err
 				}
 			case "images":
-				if err := writeImage(archive, c, count, r); err != nil {
+				images, err := imageResults(r)
+				if err != nil {
 					return err
+				}
+				for i, img := range images {
+					if err := writeImage(archive, c, int(m.RecordsOut)+i+1, img); err != nil {
+						return err
+					}
 				}
 			}
 			m.RecordsOut += n
@@ -380,11 +386,7 @@ func writeJSONLines(out io.Writer, c Config, r Result) error {
 	return nil
 }
 
-func writeImage(archive *zip.Writer, c Config, count int, r Result) error {
-	var img ImageResult
-	if r.Metrics.RecordsOut != 1 || strict(r.Data, &img) != nil {
-		return workload.ErrInvalid
-	}
+func writeImage(archive *zip.Writer, c Config, count int, img ImageResult) error {
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(img.Content))
 	if err != nil || format != img.Format || cfg.Width != img.Width || cfg.Height != img.Height || cfg.Height <= 0 || cfg.Width > (2048*2048)/cfg.Height {
 		return workload.ErrInvalid

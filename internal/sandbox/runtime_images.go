@@ -93,6 +93,8 @@ func versionProbe(kind runtimeprofile.Kind) ([]string, string) {
 		return []string{"go", "version"}, "go version go"
 	case runtimeprofile.Node:
 		return []string{"node", "--version"}, "v"
+	case runtimeprofile.Blender:
+		return []string{"blender", "--version"}, "Blender "
 	case runtimeprofile.FFmpeg:
 		return []string{"ffmpeg", "-version"}, "ffmpeg version "
 	case runtimeprofile.Scientific:

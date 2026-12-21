@@ -82,6 +82,7 @@ export type ETA = {
 };
 export type Task = {
   id: string;
+  video_percent?: number;
   state: string;
   attempts: number;
   worker_id?: string;

@@ -10,13 +10,14 @@ var ErrUnsupported = errors.New("unsupported workload")
 // AdapterDefinition binds an API version to an existing durable execution
 // identifier. Registration is performed by compiled code at startup.
 type AdapterDefinition struct {
-	Adapter          AdapterVersion `json:"adapter"`
-	Category         Category       `json:"category"`
-	ExecutionID      string         `json:"-"`
-	Environment      string         `json:"environment"`
-	InputKind        string         `json:"input_kind"`
-	OutputKind       string         `json:"output_kind"`
-	RequiresApproval bool           `json:"requires_approval"`
+	Adapter            AdapterVersion `json:"adapter"`
+	Category           Category       `json:"category"`
+	ExecutionID        string         `json:"-"`
+	Environment        string         `json:"environment"`
+	InputKind          string         `json:"input_kind"`
+	AlternateInputKind string         `json:"alternate_input_kind,omitempty"`
+	OutputKind         string         `json:"output_kind"`
+	RequiresApproval   bool           `json:"requires_approval"`
 }
 
 type Registry struct {
@@ -78,7 +79,7 @@ func (r Registry) Resolve(s Specification) (AdapterDefinition, error) {
 		return AdapterDefinition{}, fmt.Errorf("%w: artifacts", ErrInvalid)
 	}
 	for _, a := range s.Inputs {
-		if a.Kind != d.InputKind || a.Ref == "" {
+		if a.Kind == "" || a.Kind != d.InputKind && a.Kind != d.AlternateInputKind || a.Ref == "" {
 			return AdapterDefinition{}, fmt.Errorf("%w: input artifact", ErrInvalid)
 		}
 	}

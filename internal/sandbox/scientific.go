@@ -8,10 +8,12 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"sync/atomic"
 	"time"
 
 	"grid.local/grid/internal/checkpoint"
 	"grid.local/grid/internal/runtimeprofile"
+	"grid.local/grid/internal/workload/renderjob"
 	"grid.local/grid/internal/workload/sciencejob"
 )
 
@@ -19,17 +21,55 @@ import (
 var scientificRunner string
 
 type Scientific struct {
-	Cache    *RuntimeCache
-	Approval *sciencejob.Approval
+	Cache     *RuntimeCache
+	Approval  *sciencejob.Approval
+	GPU       string
+	qualified atomic.Bool
 }
 
 func (s *Scientific) Ready(ctx context.Context) bool {
 	a := s.Approval
-	return s.Cache != nil && a.Valid() && s.Cache.profileReady(ctx, runtimeprofile.Scientific, a.Image, a.Version)
+	if s.Cache == nil || !a.Valid() || !s.Cache.profileReady(ctx, runtimeprofile.Scientific, a.Image, a.Version) {
+		return false
+	}
+	if a.Device != "cuda" || s.qualified.Load() {
+		return true
+	}
+	if !renderjob.GPUDevice(s.GPU) {
+		return false
+	}
+	fixture := *a
+	fixture.Parallel = nil
+	fixture.Seconds = min(fixture.Seconds, 15)
+	fixture.Operation = sciencejob.Operation{Multiply: &sciencejob.Multiply{Left: [][]float64{{2}}, Right: [][]float64{{3}}}}
+	probe := &Scientific{Cache: s.Cache, Approval: &fixture, GPU: s.GPU}
+	probe.qualified.Store(true)
+	// Qualify without reporting workload events or running the approved inputs.
+	_, err := probe.Execute(ctx)
+	s.qualified.Store(err == nil)
+	return err == nil
 }
 
-func scientificArgs(name string, a *sciencejob.Approval) []string {
-	return append(isolationArgs(name, fmt.Sprintf("%d.%02d", a.CPU/100, a.CPU%100), fmt.Sprintf("%dm", a.RAM), "1"),
+func (s *Scientific) LocallyEligible() bool {
+	return s.Approval.Valid() && (s.Approval.Device != "cuda" || s.qualified.Load())
+}
+
+func (s *Scientific) ForShard(a *sciencejob.Approval) *Scientific {
+	shard := &Scientific{Cache: s.Cache, Approval: a, GPU: s.GPU}
+	shard.qualified.Store(s.qualified.Load())
+	return shard
+}
+
+func scientificArgs(name string, a *sciencejob.Approval, gpu string) []string {
+	processes := "1"
+	if a.Device == "cuda" && renderjob.GPUDevice(gpu) {
+		processes = "32"
+	}
+	args := isolationArgs(name, fmt.Sprintf("%d.%02d", a.CPU/100, a.CPU%100), fmt.Sprintf("%dm", a.RAM), processes)
+	if processes == "32" {
+		args = append(args, "--gpus", "device="+gpu, "--env", "NVIDIA_DRIVER_CAPABILITIES=compute,utility")
+	}
+	return append(args,
 		"--rm", "--interactive", "--workdir=/output", "--entrypoint=/usr/bin/env", a.Image, "-i",
 		"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=/tmp", "TMPDIR=/tmp",
 		"OPENBLAS_NUM_THREADS=1", "OMP_NUM_THREADS=1", "OMP_THREAD_LIMIT=1", "MKL_NUM_THREADS=1", "BLIS_NUM_THREADS=1", "NUMEXPR_NUM_THREADS=1",
@@ -42,7 +82,7 @@ func (s *Scientific) Execute(parent context.Context) (raw []byte, err error) {
 
 func (s *Scientific) Resume(parent context.Context, prefix *checkpoint.Simulation, save func(context.Context, checkpoint.Simulation) error) (raw []byte, err error) {
 	a := s.Approval
-	if s.Cache == nil || !a.Valid() || prefix != nil && !a.Compatible(*prefix) {
+	if s.Cache == nil || !s.LocallyEligible() || a.Device == "cuda" && !renderjob.GPUDevice(s.GPU) || prefix != nil && !a.Compatible(*prefix) {
 		return nil, ErrApproval
 	}
 	ctx, cancel := context.WithTimeout(parent, time.Duration(a.Seconds)*time.Second)
@@ -106,6 +146,12 @@ func (s *Scientific) Resume(parent context.Context, prefix *checkpoint.Simulatio
 		return nil, ErrCleanup
 	}
 	input := map[string]any{"version": a.Version, "approval": a.ID(), "operation": a.Operation}
+	if a.Device == "cuda" {
+		input["device"] = "cuda"
+	}
+	if a.Offset() != 0 {
+		input["offset"] = a.Offset()
+	}
 	if prefix != nil {
 		input["completed"], input["hits"] = prefix.Samples, prefix.Hits
 	}
@@ -116,7 +162,7 @@ func (s *Scientific) Resume(parent context.Context, prefix *checkpoint.Simulatio
 	if err != nil {
 		return nil, ErrApproval
 	}
-	if err = d.createIsolated(ctx, scientificArgs(name, a)); err != nil {
+	if err = d.createIsolated(ctx, scientificArgs(name, a, s.GPU)); err != nil {
 		return nil, err
 	}
 	if err = enterRuntimeStage(ctx, "run"); err != nil {

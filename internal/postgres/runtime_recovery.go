@@ -14,6 +14,7 @@ import (
 	"grid.local/grid/internal/workload/javajob"
 	"grid.local/grid/internal/workload/nativejob"
 	"grid.local/grid/internal/workload/pythonjob"
+	"grid.local/grid/internal/workload/renderjob"
 	"grid.local/grid/internal/workload/sciencejob"
 	"grid.local/grid/internal/workload/videojob"
 )
@@ -23,7 +24,7 @@ import (
 func enterStage(ctx context.Context, tx pgx.Tx, adapter string, r checkpoint.Report) error {
 	compiled := nativejob.Supports(adapter) || adapter == javajob.Name
 	build := adapter == buildjob.Name
-	if !compiled && !build && adapter != pythonjob.Name && adapter != sciencejob.Name && adapter != videojob.Name {
+	if !compiled && !build && adapter != pythonjob.Name && adapter != sciencejob.Name && adapter != videojob.Name && adapter != renderjob.Name {
 		return execution.ErrStale
 	}
 	position := 0
@@ -72,9 +73,8 @@ func insertSimulation(ctx context.Context, tx pgx.Tx, task, attempt, approval st
 	return err
 }
 
-func saveSimulation(ctx context.Context, tx pgx.Tx, config []byte, r checkpoint.Report) error {
-	a, err := sciencejob.Parse(config)
-	if err != nil || !a.Compatible(*r.Simulation) {
+func saveSimulation(ctx context.Context, tx pgx.Tx, a *sciencejob.Approval, r checkpoint.Report) error {
+	if !a.Compatible(*r.Simulation) {
 		return execution.ErrStale
 	}
 	prev, err := simulationCursor(ctx, tx, a, r)
@@ -107,6 +107,15 @@ func restoreSimulation(ctx context.Context, tx pgx.Tx, l *execution.Lease) error
 	if err != nil || a.ID() != l.ProjectSHA256 {
 		return execution.ErrStale
 	}
+	if p := l.ApplicationNode; p != nil {
+		if p.Ordinal == p.Sources {
+			return nil
+		}
+		a, err = a.Shard(p.Ordinal)
+		if err != nil {
+			return execution.ErrStale
+		}
+	}
 	if !a.Checkpointable() {
 		return nil
 	}
@@ -125,7 +134,7 @@ func restoreSimulation(ctx context.Context, tx pgx.Tx, l *execution.Lease) error
 		if err := rows.Scan(&source, &p.Version, &p.Samples, &p.Hits, &digest); err != nil {
 			return err
 		}
-		if !a.Compatible(p) || !bytes.Equal(digest, simulationDigest(l.TaskID, source, l.ProjectSHA256, p)) {
+		if !a.Compatible(p) || !bytes.Equal(digest, simulationDigest(l.TaskID, source, a.ID(), p)) {
 			continue
 		}
 		l.Simulation = &p
@@ -135,7 +144,7 @@ func restoreSimulation(ctx context.Context, tx pgx.Tx, l *execution.Lease) error
 	if err := rows.Err(); err != nil || l.Simulation == nil {
 		return err
 	}
-	if err := insertSimulation(ctx, tx, l.TaskID, l.AttemptID, l.ProjectSHA256, *l.Simulation, true); err != nil {
+	if err := insertSimulation(ctx, tx, l.TaskID, l.AttemptID, a.ID(), *l.Simulation, true); err != nil {
 		return err
 	}
 	return recoveryEvent(ctx, tx, l.TaskID, "checkpoint_restored", "monte_carlo_prefix")
