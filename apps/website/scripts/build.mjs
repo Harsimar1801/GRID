@@ -9,7 +9,8 @@ const dir =
   "../../dist/windows/technical-preview/" +
   release.tag.slice(1) +
   "/github/assets";
-const mode = process.env.GRID_SITE_DOWNLOADS || "pending";
+const mode =
+  process.env.GRID_SITE_DOWNLOADS || (process.env.VERCEL === "1" ? "github" : "pending");
 if (mode === "local" && process.env.VERCEL)
   throw Error("Local release files cannot be exported on Vercel");
 if (!["local", "pending", "github"].includes(mode))

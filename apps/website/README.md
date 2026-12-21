@@ -23,18 +23,18 @@ Set `GRID_SITE_DOWNLOADS` for the build and browser tests to choose a mode.
 
 | Mode | Behavior |
 | --- | --- |
-| `pending` | Public downloads await approval. Displays sizes and hashes without active installer links. The default for Vercel and checkouts without staged assets. |
+| `pending` | Public downloads await approval. Displays sizes and hashes without active installer links. The default for local checkouts. |
 | `local` | Reads the eight approved filenames from `dist/windows/technical-preview/0.3.0/github/assets/`. Verifies size and SHA-256 against `assets.json` before and after writing to `out/files/`. Set explicitly for an isolated preview. |
 | `github` | Checks the public GitHub release at build time. The build requires every reviewed asset URL, size and SHA-256 digest to match GitHub. No installers are copied. |
 
-Keep `pending` enabled while the v0.3.0 installers await publication. The downloads page links to the existing v0.2.5 GitHub release. The GitHub mode refuses to build if the release or any reviewed asset is missing. Keep the local preview export separate from the public deployment. For another release, review the candidate independently and update `assets.json`, `release.json`, release descriptions and tests together.
+The v0.3.0 prerelease is published. Vercel builds on this branch default to `github` mode and still verify the current assets before rendering links. A build can explicitly select `pending` for review. The downloads page also links to v0.2.5. The GitHub mode refuses to build if the release or any reviewed asset is missing. Keep the local preview export separate from the public deployment. For another release, review the candidate independently and update `assets.json`, `release.json`, release descriptions and tests together.
 
 ## Vercel handoff
 
 Deployment and GitHub publication are separate decisions. Both require explicit approval. Do not connect the repository to automatic deployments before approval. The site can be served as plain static files, with no hosted database or paid service dependency.
 
 - Create a separate site project using `apps/website` as its root. Allow access to the parent workspace lockfile during build. Use the Other framework preset, Node 24, the repository’s npm workspace install, build command `npm run build` in the site directory and output directory `out`. The site’s `vercel.json` sets static output and response headers. Keep the dashboard and private GRID services outside this project.
-- Use only public build settings. Leave `GRID_SITE_URL` unset for reviews. This disallows crawling. For the approved production build, set it to the public HTTPS origin without a subpath to generate canonical URLs, Open Graph URLs and a nine-page sitemap. Set `GRID_SITE_DOWNLOADS=github` only after publication. Never supply operator tokens, private profiles, API endpoints or signing credentials.
+- Use only public build settings. Leave `GRID_SITE_URL` unset for reviews. This disallows crawling. For the approved production build, set it to the public HTTPS origin without a subpath to generate canonical URLs, Open Graph URLs and a nine-page sitemap. If the Vercel project overrides the download mode, use `GRID_SITE_DOWNLOADS=github` for this published release. Never supply operator tokens, private profiles, API endpoints or signing credentials.
 - Review eligibility for the hosting plan and verify the actual deployed headers, static routes, direct navigation, GitHub access and downloads before announcing availability. Check a sample download against an independently trusted manifest. The local tests do not exercise the hosting provider, Windows signing, real mobile hardware or assistive technology.
 
 See [the release checklist](../../docs/TECHNICAL_PREVIEW_RELEASE.md) for the existing candidate and publication gates.

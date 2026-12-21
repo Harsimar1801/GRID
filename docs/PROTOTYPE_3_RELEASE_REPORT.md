@@ -65,7 +65,7 @@ python -u scripts/distribution/installed.py $release --upgrade-from dist/windows
 
 The local logs use the `.tools/p68-*` prefix. The earlier workload integration and benchmark suites were reused. No installer rebuild was used for the worker after the first verified package.
 
-## Release handoff
+## Original release checklist
 
 1. Review the exact tagged source snapshot and the owner's GRID distribution terms. The source archive is separate from the eight allowlisted release files. The reviewed branch and tag should point to the same commit.
 2. After explicit publication approval, create a GitHub draft prerelease from that commit. Upload only the eight files in the staged assets folder. Verify the remote draft asset names, sizes and digests before making it public. Preserve both previous tags and assets.
@@ -75,3 +75,17 @@ The local logs use the `.tools/p68-*` prefix. The earlier workload integration a
 ## Limitations
 
 Clean-machine installation, physical multi-device execution, physical CUDA, formal isolation guarantees, hard power-loss recovery and full backup restoration remain pending. The old public releases remain available on GitHub. Whole and distributed execution times depend on the workload and device. No performance promise or automatic parallelization of arbitrary programs is included.
+
+## Publication verification
+
+The owner approved publication of the archived installer source and all eight assets. The GitHub prerelease tag points to 28a7252cad5dde327719100c32d9be56135825db. The development milestone differs in the video integration fixture deadline, website, documentation and packaging scripts. Its production controller and worker code match the archived release source. The release branch enables direct download links after GitHub verification. The previous two prereleases remain available.
+
+- Verified the eight staged files with `python scripts/distribution/verify_public.py --version 0.3.0`. Rechecked 35 controller and 10 worker installer files with 7-Zip and the existing payload safety checks. Verified the 16 archived project manifests and four custom DAG plans. Authenticode reported both installers unsigned. Reused the tested installer bytes and existing workload, upgrade and uninstall results. A fresh Windows machine and physical LAN/WAN remain unverified.
+- `python -m unittest discover -s scripts/distribution -v` passed six tests. `npm.cmd ci` installed frozen dependencies and reported zero advisories. `npm.cmd run build:site` passed in pending mode from the isolated release checkout.
+- The GitHub release-by-tag endpoint returned 404 while the release was in draft. The authenticated, ID-based release endpoint returned the expected source and eight assets. Every reported size and digest matched before publication.
+- `git ls-remote --tags origin refs/tags/v0.3.0` matched the reviewed source. `python scripts/distribution/verify_public.py --version 0.3.0 --published` downloaded and hashed all eight public files successfully.
+
+- Built the download-enabled static export with `VERCEL=1` and verified site lint. The first HTML assertion expected eight direct links. The page intentionally shows six and links to the complete GitHub prerelease, which also hosts the two Markdown files. The existing Chromium download test confirmed the six-link inventory. The private-route and header test passed.
+- The GitHub integration created a Vercel preview for the release branch. The Vercel project dashboard and CLI required sign-in to manage the existing production site. Promotion requires an authenticated project session and a plan check. No merge is needed to promote the verified branch deployment.
+
+[GitHub prerelease](https://github.com/Harsimar1801/GRID/releases/tag/v0.3.0)
